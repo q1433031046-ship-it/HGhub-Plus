@@ -1,0 +1,79 @@
+[
+  {
+    "id": "plus.covers",
+    "name": "封面优化",
+    "kind": "covers",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "assets.pool"
+    ],
+    "value": 200
+  },
+  {
+    "id": "plus.queue",
+    "name": "播放队列",
+    "kind": "queue",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "playback.sequence"
+    ],
+    "value": 3
+  },
+  {
+    "id": "plus.dates",
+    "name": "发布时间",
+    "kind": "dates",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "media.published"
+    ],
+    "value": 24
+  },
+  {
+    "id": "plus.filter",
+    "name": "筛选与排序",
+    "kind": "filter",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "media.duration"
+    ],
+    "value": 30
+  },
+  {
+    "id": "plus.viewport",
+    "name": "画面增强",
+    "kind": "viewport",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "player.viewport"
+    ],
+    "value": 25
+  },
+  {
+    "id": "plus.home",
+    "name": "片源导航",
+    "kind": "home",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "navigation.sources"
+    ],
+    "value": 5
+  },
+  {
+    "id": "plus.landing",
+    "name": "简洁首页",
+    "kind": "landing",
+    "api": 1,
+    "version": "1.0.0",
+    "permissions": [
+      "navigation.home"
+    ],
+    "value": 1
+  }
+]

@@ -1,0 +1,9 @@
+# HGhub Plus 0.3.1
+
+Unofficial Windows x64 companion build for HGhub 0.0.11. No content providers, subscription lists or user profiles are bundled. This distribution includes a source patch against the pinned upstream revision. See [NOTICE](NOTICE.md), [license](LICENSE), [disclaimer](DISCLAIMER.md) and [mod format](MODS.md).
+
+Back up your profile and close the original client first. Extract the portable archive to a separate folder. WebView2 is required. Run HGhub Plus.exe. The executable is unsigned. Both clients share local data including favorites and progress. Never run them concurrently. Existing sources are local to your profile. Remove only the portable directory to uninstall.
+
+Hover and press Q to queue a card. Use R to rotate and 0 to reset during playback. The mod manager supports local declarative packages, rollback and safe mode. No general-purpose third-party script execution is provided. Noncommercial use only.
+
+API 2 adds in-place filter shortcuts, queue meters and card labels. The manager checks local packages and installed HGhub product versions. Use the source distribution for the SDK and isolated upstream adaptation. New upstream builds require testing before use. Avoid saving API 2 settings from older Plus builds.
