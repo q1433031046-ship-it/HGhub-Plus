@@ -1,32 +1,65 @@
-# HGhub Plus 0.3.4 · Windows x64
+# HGhub Plus
 
-[更新日志](CHANGELOG.md)
+![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
-[使用边界与免责声明](DISCLAIMER.md) · [许可](LICENSE) · [来源与构建说明](NOTICE.md) · [English](README.en.md)
+HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
 
-基于 [Minireel/HGhub v0.0.11](https://github.com/Minireel/HGhub/tree/v0.0.11) 的非官方增强宿主。**发行物不提供任何片源插件、订阅、内容或账号。** 使用已有 HGhub 资料的电脑会显示本机已有的来源。
+- **按 Q 加入待看**：鼠标停在封面上按 Q，再按一次移出。不同来源的条目可以放进同一个待看队列。
+- **调画面不用翻菜单**：播放时按 R 旋转、Alt＋滚轮缩放、0 复位。
+- **播放失败时可以回原网页**：来源提供可用的原网页时，核对目标域名，再用默认浏览器打开。原站可能要求登录或限制播放。
 
 ## 下载与快速上手
 
-**[下载 Windows 64 位便携版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.4/HGhub-Plus-0.3.4-Windows-x64.zip)**　·　[查看更新记录](https://github.com/q1433031046-ship-it/HGhub-Plus/releases)
+**[下载 Windows 64 位版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/latest)** · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-下载文件名含 `Windows-x64` 的压缩包，完整解压后打开 `HGhub Plus.exe`。GitHub 自动生成的 Source code 压缩包供开发者使用。
+1. 在发布页的 **Assets** 中下载文件名包含 `Windows-x64` 的 ZIP，不要选 GitHub 自动生成的 Source code。
+2. 完整解压到新文件夹，再打开 `HGhub Plus.exe`。需要 WebView2，程序未签名；不附片源、账号或订阅。
+3. **已在用 HGhub？** 在运行前先退出原版和旧 Plus，并备份资料。两者共用本机资料，不能同时运行。
 
-| 想做什么 | 操作 |
-| --- | --- |
-| 挑选待看的视频 | 鼠标停在封面上按 **Q**，或点击封面的 **＋**。再按 Q 或点 ✓ 移出，待看面板开着也能用 |
-| 调整横竖屏和黑边 | 播放时按 **R** 旋转，按住 **Alt** 滚动鼠标滚轮缩放，按 **0** 复位 |
-| 播放失败 | 核对按钮上的域名，点击 **打开原网页** 后由系统浏览器打开。网站可能要求登录或限制播放 |
-| 查看增强版版本号 | 侧栏、设置和模组中心显示 Plus 0.3.4。设置中的“关于”另列上游 HGhub 0.0.11 |
-| 制作界面模组 | 查看[中文开发指南](MODS.md)，从快捷筛选示例开始 |
+## 功能截图
+
+以下画面来自前端演示，使用虚构数据，不是 Windows 实机截图。
+
+![按 Q 前后对照：封面出现勾选，待看数量增加](docs/images/plus/03-quick-queue.webp)
+*看到想看的，悬停按 Q 加入；再按一次移出。*
+
+![不同来源的条目排在同一个队列](docs/images/plus/04-cross-source-queue.webp)
+*不同来源的条目放在一起，能否播放仍取决于对应来源。*
+
+![播放器显示进度、音量和全屏等操作](docs/images/plus/05-playback.webp)
+*进度、音量和全屏等操作集中在播放器里。*
+
+![用 R 旋转画面后的效果](docs/images/plus/06-rotate.webp)
+*按 R 旋转；需要放大时按住 Alt 滚动滚轮。*
+
+<details>
+<summary>更多截图：简洁首页、分类、模组中心和增强设置</summary>
+
+![简洁首页](docs/images/plus/01-home.webp)
+*简洁首页保留常用入口。空资料库不会显示内容。*
+
+![按分类浏览封面](docs/images/plus/02-browse.webp)
+*先选分类，再浏览这一类的封面。*
+
+![模组中心](docs/images/plus/07-modules.webp)
+*管理可选的界面模组。它和片源插件不是一回事。*
+
+![增强设置](docs/images/plus/08-settings.webp)
+*按需要调整增强功能。*
+
+</details>
+
+有建议或遇到问题，欢迎到 [GitHub Issues](https://github.com/q1433031046-ship-it/HGhub-Plus/issues) 留言。
+
+[使用边界与免责声明](DISCLAIMER.md) · [许可](LICENSE) · [来源与构建说明](NOTICE.md)
 
 ## 使用须知
 
 1. 退出官方客户端和所有 Plus 窗口。首次使用前自行备份 HGhub 资料。只验证了 0.0.11 基线，其他版本先确认兼容性。
-2. 解压 Windows 便携包到独立目录，启动 HGhub Plus.exe。需要 Windows x64 和 WebView2 Runtime。程序未签名，可选择自行构建。请核对下载来源和 SHA-256。
+2. 完整解压 Windows 64 位 ZIP到独立目录，启动 HGhub Plus.exe。需要 Windows x64 和 WebView2 Runtime。程序未签名，可选择自行构建。请核对下载来源和 SHA-256。
 3. 首页只显示入口。进入分类浏览已有来源。空资料库不会显示内容。鼠标停在封面上，按 Q 或点 ＋ 加入待看；再按 Q 或点 ✓ 移出。正在播放的条目不可移出。输入文字时先点列表空白处退出输入框。播放时 R 旋转、0 复位、Alt 加滚轮缩放。发布日期取决于元数据。
 4. 左侧「模组中心」可停用、导出、升级、回退上一版或移除单项。安装本地 .hgmod 时先核对权限和参数。支持选择文件，也可将包放入程序旁的 Mods 目录后打开模组中心预览。确认安装后立即生效。安全模式暂停可选增强。
-5. 退出增强版后可直接使用原版。卸载便携程序只需移除其独立目录及快捷方式。保留共用资料目录，删除它将影响原版。
+5. 退出增强版后可直接使用原版。移除解压后的程序只需移除其独立目录及快捷方式。保留共用资料目录，删除它将影响原版。
 
 ## 共享资料
 
