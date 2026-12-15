@@ -1,10 +1,23 @@
 # HGhub Plus 0.3.1 · Windows x64
 
-[English](README.en.md) · [使用边界与免责声明](DISCLAIMER.md) · [许可](LICENSE) · [来源与构建说明](NOTICE.md)
+[使用边界与免责声明](DISCLAIMER.md) · [许可](LICENSE) · [来源与构建说明](NOTICE.md) · [English](README.en.md)
 
 基于 [Minireel/HGhub v0.0.11](https://github.com/Minireel/HGhub/tree/v0.0.11) 的非官方增强宿主。**发行物不提供任何片源插件、订阅、内容或账号。** 使用已有 HGhub 资料的电脑会显示本机已有的来源。
 
-## 使用
+## 下载与快速上手
+
+**[下载 Windows 64 位便携版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.1/HGhub-Plus-0.3.1-Windows-x64.zip)**　·　[查看更新记录](https://github.com/q1433031046-ship-it/HGhub-Plus/releases)
+
+下载文件名含 `Windows-x64` 的压缩包，完整解压后打开 `HGhub Plus.exe`。GitHub 自动生成的 Source code 压缩包供开发者使用。
+
+| 想做什么 | 操作 |
+| --- | --- |
+| 挑选待看的视频 | 鼠标停在封面上按 **Q**，或点击封面的 **＋**。待看面板开着也能用 |
+| 调整横竖屏和黑边 | 播放时按 **R** 旋转，按住 **Alt** 滚动鼠标滚轮缩放，按 **0** 复位 |
+| 查看增强版版本号 | 左侧打开 **模组中心**。0.3.1 是增强版版本，0.0.11 是当前上游基线 |
+| 制作界面模组 | 查看[中文开发指南](MODS.md)，从快捷筛选示例开始 |
+
+## 使用须知
 
 1. 退出官方客户端和所有 Plus 窗口。首次使用前自行备份 HGhub 资料。只验证了 0.0.11 基线，其他版本先确认兼容性。
 2. 解压 Windows 便携包到独立目录，启动 HGhub Plus.exe。需要 Windows x64 和 WebView2 Runtime。程序未签名，可选择自行构建。请核对下载来源和 SHA-256。
@@ -19,6 +32,17 @@
 ## 模组 API 1 / 2
 
 .hgmod 为 UTF-8 JSON 单文件，最大 32 KiB。七个内置声明配置封面批量、失败暂停、日期标记、时长筛选、缩放步长、导航条数和首页样式。运行逻辑由宿主提供。可独立添加快捷筛选、待看进度、近期上传标记和时长标记，示例见 [API](MODS.md)。禁止任意脚本、文件访问、网络和凭证权限。此格式与 HPP 片源插件分开。
+
+## 自行构建
+
+使用 Windows x64、PowerShell 7.2 以上、Git、Node.js 24、pnpm 11、Rust MSVC 1.97、Visual Studio C++ 生成工具、Windows SDK、Edge 和 WebView2。在本仓库源码目录打开 PowerShell，检查脚本与补丁后执行以下命令。构建目录须为尚未创建的独立目录。
+
+```powershell
+./Adapt.ps1 -CheckLatest
+./Adapt.ps1 -BuildDir D:/HGhubCandidate
+```
+
+第一条命令查询上游稳定标签。第二条默认使用固定的 v0.0.11，依次应用补丁、测试并构建。成功后可查看构建目录中的 `verified.json` 和 `src-tauri/target/release/huangguo-client.exe`。本项目使用 PolyForm Noncommercial 1.0.0 许可，仅限许可允许的非商业用途。
 
 ## 更新与回退
 
