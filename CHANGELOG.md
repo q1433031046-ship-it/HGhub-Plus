@@ -2,6 +2,7 @@
 
 ## 0.3.2 · Windows x64
 
+- 待看支持双向切换：按 Q 或点 ＋ 加入，再按 Q 或点 ✓ 移出。正在播放的项目不会被误删。
 - 封面请求失败后允许补载：网络恢复可重新请求，也会尝试一次延时补载，不用重新打开页面。
 - 片源导航与分类页使用同一份可浏览来源列表，避免点击后落到其他来源。
 - 正式版的片源插件更新提示与手动更新行为一致，不再提示自动安装。
@@ -9,6 +10,7 @@
 
 ### English
 
+- Toggle the watch queue with Q or the card button; the active item is protected.
 - Retry failed cover requests after connectivity returns, with one delayed retry.
 - Keep source navigation and the category picker aligned with the same supported sources.
 - Show a manual-update notice in production, consistent with actual plugin update behavior.

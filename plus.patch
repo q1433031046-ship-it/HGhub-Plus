@@ -736,7 +736,7 @@ index 380c685..d9f672b 100644
      }
 diff --git a/src/plus/Cards.tsx b/src/plus/Cards.tsx
 new file mode 100644
-index 0000000..388a07b
+index 0000000..2628fe0
 --- /dev/null
 +++ b/src/plus/Cards.tsx
 @@ -0,0 +1,66 @@
@@ -748,7 +748,7 @@ index 0000000..388a07b
 +import {parameter} from './runtime'
 +import {renderRule} from './mods'
 +import {Pool,present} from './core'
-+import {usePlus,entry,enqueue,rows,tell} from './state'
++import {usePlus,entry,enqueue,rows,tell,toggleQueueEntry} from './state'
 +
 +export function useImages(id:string,assets:ImageRef[],legacy:(id:string,a:ImageRef[])=>string[]){
 + const {options,zone,registry}=usePlus(),enabled=options.covers!==false
@@ -777,7 +777,7 @@ index 0000000..388a07b
 + const e=entry(id,item),added=rows().some(r=>r.id===e.id)
 + if(options.queue===false)return null
 + return <span className="p-actions" onClick={ev=>{ev.stopPropagation();show(false)}} onMouseLeave={()=>show(false)}>
-+ <span role="button" title="加入待看 (Q)" onClick={()=>enqueue(e)}>{added?'✓':'＋'}</span>
++ <span role="button" title={added?"移出待看 (Q)":"加入待看 (Q)"} onClick={()=>toggleQueueEntry(e)}>{added?'✓':'＋'}</span>
 + <span role="button" title="更多" onClick={ev=>{ev.stopPropagation();show(!more)}}>···</span>
 + {more&&<span className="p-menu"><span onClick={()=>enqueue(e,true)}>下一条播放</span><span onClick={()=>void host.put(id,item,{favorite:true}).then(()=>tell('已收藏'),()=>tell('收藏失败'))}>收藏</span>
 + {data.lists.map((l,i)=><span key={i} onClick={()=>enqueue(e,false,i)}>加入 {l.name}</span>)}</span>}
@@ -902,7 +902,7 @@ index 0000000..5dca26f
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..7ff2c53
+index 0000000..dce5cdf
 --- /dev/null
 +++ b/src/plus/Panel.tsx
 @@ -0,0 +1,103 @@
@@ -977,7 +977,7 @@ index 0000000..7ff2c53
 + return <><Slot kind="counter">{m=><div className="pm-meter">{m.name} · {items.length} / {m.value}<progress max={m.value} value={items.length}/></div>}</Slot><div className="p-line"><select disabled={!!active} value={d.index} onChange={e=>{save({index:+e.target.value});C(false)}}>{d.lists.map((l,i)=><option key={i} value={i}>{l.name} · {l.rows.length}</option>)}</select>
 + <input disabled={!!active} placeholder="新列表名称" value={name} maxLength={30} onChange={e=>N(e.target.value)}/><button disabled={!!active||!name.trim()} onClick={()=>{save({lists:[...d.lists,{name:name.trim(),rows:[]}],index:d.lists.length});N('');C(false)}}>新建</button></div>
 + <div className="p-line">{([['auto','连播'],['shuffle','随机'],['remove','播完移除']] as const).map(([k,n])=><button key={k} aria-pressed={d[k]} onClick={()=>save({[k]:!d[k]})}>{n}</button>)}</div>
-+ {!items.length?<p>把鼠标移到视频封面上，按 Q 或点封面上的 ＋ 加入待看。面板可以保持打开。</p>:<div className="p-line"><button onClick={()=>{save({auto:true});play(items[0])}}>播放全部</button><button disabled={!!active} onClick={()=>{if(clear)replaceRows([]);C(!clear)}}>{clear?'确认清空':'清空'}</button></div>}
++ {!items.length?<p>把鼠标移到封面上，按 Q 或点 ＋ 加入；再按 Q 或点 ✓ 移出。面板可以保持打开。</p>:<div className="p-line"><button onClick={()=>{save({auto:true});play(items[0])}}>播放全部</button><button disabled={!!active} onClick={()=>{if(clear)replaceRows([]);C(!clear)}}>{clear?'确认清空':'清空'}</button></div>}
 + {items.map((v,i)=>{
 + const sec=library.find(l=>l.pluginId===v.pluginId&&l.mediaId===v.mediaId)?.lastProgress?.positionSec
 + return <div key={v.id} className="p-item" draggable onDragStart={e=>e.dataTransfer.setData('text/plain',v.id)} onDragOver={e=>e.preventDefault()} onDrop={e=>{const src=items.findIndex(r=>r.id===e.dataTransfer.getData('text/plain'));if(src<0)return;const out=items.slice();out.splice(i,0,out.splice(src,1)[0]);replaceRows(out)}}>
@@ -1396,10 +1396,10 @@ index 0000000..ed044aa
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
 new file mode 100644
-index 0000000..f8bfed2
+index 0000000..e85ab7b
 --- /dev/null
 +++ b/src/plus/state.ts
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,128 @@
 +import {optionsFor,parameter,registryKey,startup} from './runtime'
 +import {checked,isolate,type Registry} from './mods'
 +import {resetActivity} from './activity'
@@ -1488,6 +1488,12 @@ index 0000000..f8bfed2
 + if(next)forced=e.id
 + if(next)set({seen:state.seen.filter(k=>k!==e.id)})
 + tell((next?'下一条播放 · ':'已加入 · ')+list.name)
++}
++export function toggleQueueEntry(e:Entry){
++ if(!rows().some(r=>r.id===e.id)){enqueue(e);return}
++ if(state.active?.id===e.id){tell('正在播放，请先停止再移除');return}
++ replaceRows(rows().filter(r=>r.id!==e.id))
++ if(!rows().some(r=>r.id===e.id))tell('已移出待看')
 +}
 +let forced:string|undefined
 +type Open=(e:Entry,replace:boolean)=>void
@@ -1644,10 +1650,10 @@ index 0000000..f193d90
 +assert.equal(scaleFor(1920,1080,90),1080/1920)
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..2b9c24b
+index 0000000..2d71732
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,199 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -1708,7 +1714,18 @@ index 0000000..2b9c24b
 +await page.keyboard.press('q')
 +assert.equal(await page.evaluate(()=>q.rows().length),1,'Q with queue open')
 +await page.keyboard.press('q')
-+assert.equal(await page.evaluate(()=>q.rows().length),1,'deduplicate')
++assert.equal(await page.evaluate(()=>q.rows().length),0,'Q again removes the entry')
++await page.getByTitle('加入待看 (Q)',{exact:true}).first().click()
++assert.equal(await page.evaluate(()=>q.rows().length),1,'plus adds the entry')
++await page.getByTitle('移出待看 (Q)',{exact:true}).click()
++assert.equal(await page.evaluate(()=>q.rows().length),0,'checkmark removes the entry')
++await page.locator('.hpp-media-card').first().hover()
++await page.keyboard.press('q')
++assert.equal(await page.evaluate(()=>q.rows().length),1,'entry can be added back')
++await page.evaluate(()=>q.set({active:q.rows()[0]}))
++await page.keyboard.press('q')
++assert.equal(await page.evaluate(()=>q.rows().length),1,'active entry is protected')
++await page.evaluate(()=>q.set({active:undefined}))
 +await page.locator('.p-drawer input').focus()
 +await page.locator('.hpp-media-card').nth(1).hover()
 +await page.keyboard.press('q')
@@ -1724,7 +1741,7 @@ index 0000000..2b9c24b
 +await page.evaluate(()=>document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Process',code:'KeyQ',bubbles:true})))
 +assert.equal(await page.evaluate(()=>q.rows().length),3,'IME reports physical KeyQ')
 +await page.evaluate(()=>q.replaceRows(q.rows().slice(0,1)))
-+console.log('Queue open, duplicate Q, text input and queue closed passed')
++console.log('Queue open, Q toggle, checkmark toggle, active protection, text input and queue closed passed')
 +assert.equal(await page.evaluate(()=>q.rows().length),1)
 +await page.evaluate(()=>{for(let i=1;i<20;i++)q.enqueue(q.entry('src'+i%2,{id:''+i,title:'demo'}))})
 +assert.equal(await page.evaluate(()=>q.rows().length),20)

@@ -9,3 +9,5 @@ Back up your profile and close the original client first. Extract the portable a
 Hover and press Q to queue a card. Use R to rotate and 0 to reset during playback. The mod manager supports local declarative packages, rollback and safe mode. No general-purpose third-party script execution is provided. Noncommercial use only.
 
 API 2 adds in-place filter shortcuts, queue meters and card labels. The manager checks local packages and installed HGhub product versions. Use the source distribution for the SDK and isolated upstream adaptation. New upstream builds require testing before use. Avoid saving API 2 settings from older Plus builds.
+
+Press Q over a card or click its + to queue it; press Q again or click the checkmark to remove it. The active queue item is protected.
