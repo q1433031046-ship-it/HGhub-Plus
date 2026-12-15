@@ -347,7 +347,7 @@ index 0000000..1eaa962
 +    assert!(entries.as_array().unwrap().is_empty());
 +}
 diff --git a/src/App.tsx b/src/App.tsx
-index 9c54223..9ee33be 100644
+index 9c54223..926021f 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -21,13 +21,15 @@ import "./plugins/legacy-adapter.css";
@@ -383,7 +383,7 @@ index 9c54223..9ee33be 100644
 -      {pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{host.updates.policy.autoInstall?"，将在播放结束后安装":""}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
 -    </main></div>
 +      {(app.tab!=="home"||top)&&host.authPrompt&&<div className="hpp-global-auth" role="status"><span>{host.authPrompt.message}</span><button onClick={()=>manage(host.authPrompt?.id)}>前往插件登录</button><button onClick={host.clearAuth}>关闭</button></div>}
-+      {app.tab!=="home"&&pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{host.updates.policy.autoInstall?"，将在播放结束后安装":""}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
++      {app.tab!=="home"&&pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{!import.meta.env.PROD&&host.updates.policy.autoInstall?"，将在播放结束后安装":"，请手动更新"}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
 +    </main></div><Panel/>
      {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
      {app.platform==="windows"&&<ResizeHandles/>}
@@ -493,7 +493,7 @@ index c2ff36e..9bed3a1 100644
    </React.StrictMode>,
  );
 diff --git a/src/plugins/BrowsePages.tsx b/src/plugins/BrowsePages.tsx
-index 4cf907b..00b863c 100644
+index 4cf907b..f17296a 100644
 --- a/src/plugins/BrowsePages.tsx
 +++ b/src/plugins/BrowsePages.tsx
 @@ -4,6 +4,8 @@ import { useHost } from "./HostContext";
@@ -520,7 +520,7 @@ index 4cf907b..00b863c 100644
      ? available.filter(p => !sourceTags.some(item => item.sourceIds.includes(p.meta.id)))
      : tag ? available.filter(p => tag.sourceIds.includes(p.meta.id)) : available;
    const current=filtered.find(p=>p.meta.id===selected)||filtered[0];
-+  if(navigation&&canNavigate)return <Sources choose={id=>{if(id){setTagId('');setSelected(id)}showNav(false)}}/>;
++  if(navigation&&canNavigate)return <Sources sources={available} choose={id=>{if(id){setTagId('');setSelected(id)}showNav(false)}}/>;
    return <div className={"hpp-page hpp-category-page refined-page"+(isMobile?" refined-mobile":"")}><header className="shrink-0 px-4 pb-2" style={{paddingTop:"calc(var(--sat,0px) + 14px)"}}><h1 className="text-[24px] font-bold text-on leading-none">分类</h1></header>
    <nav className="source-tag-category-filter" aria-label="按标签筛选片源">
 +    {canNavigate&&<button type="button" onClick={()=>showNav(true)}>片源导航</button>}
@@ -736,10 +736,10 @@ index 380c685..d9f672b 100644
      }
 diff --git a/src/plus/Cards.tsx b/src/plus/Cards.tsx
 new file mode 100644
-index 0000000..b426e33
+index 0000000..388a07b
 --- /dev/null
 +++ b/src/plus/Cards.tsx
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,66 @@
 +import {Slot} from './Widgets'
 +import {useEffect,useMemo,useReducer,useState} from 'react'
 +import {pluginCommand,releaseMedia} from '../plugins/client'
@@ -759,7 +759,16 @@ index 0000000..b426e33
 + const keys=enabled?assets.map(a=>JSON.stringify(a)):[]
 + const fingerprint=JSON.stringify(keys)
 + useEffect(()=>()=>pool.close(),[pool])
-+ useEffect(()=>{void pool.sync(keys)},[pool,fingerprint])
++ useEffect(()=>{
++  if(!keys.length){void pool.sync(keys);return}
++  let disposed=false,timer:number|undefined
++  const refreshMissing=()=>{void pool.sync(keys)}
++  window.addEventListener('online',refreshMissing)
++  void pool.sync(keys).then(()=>{
++   if(!disposed&&keys.some(k=>!pool.get(k)))timer=window.setTimeout(refreshMissing,4000)
++  })
++  return()=>{disposed=true;window.clearTimeout(timer);window.removeEventListener('online',refreshMissing)}
++ },[pool,fingerprint])
 + const fallback=legacy(id,enabled?[]:assets)
 + return enabled?keys.map(k=>pool.get(k)||''):fallback
 +}
@@ -893,7 +902,7 @@ index 0000000..5dca26f
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..4224440
+index 0000000..7ff2c53
 --- /dev/null
 +++ b/src/plus/Panel.tsx
 @@ -0,0 +1,103 @@
@@ -932,8 +941,8 @@ index 0000000..4224440
 +   </div>
 + </div>
 +}
-+export function Sources({choose}:{choose:(id:string)=>void}){
-+ const {sources,library,sourceTags,plugins}=useHost(),app=useStore(),{options,zone,groups,registry}=usePlus()
++export function Sources({choose,sources}:{choose:(id:string)=>void;sources:ReturnType<typeof useHost>['sources']}){
++ const {library,sourceTags,plugins}=useHost(),app=useStore(),{options,zone,groups,registry}=usePlus()
 + const [pins,pin]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('plus.pins.'+zone)||'[]')}catch{return []}})
 + const recent=library.filter(l=>l.lastProgress).slice(0,parameter(registry,'home'))
 + return <div className="p-home"><div className="p-line"><h1>片源导航</h1><button onClick={()=>choose('')}>返回分类</button></div>
@@ -1091,10 +1100,10 @@ index 0000000..27e9b6d
 +export function resetActivity(){events.clear()}
 diff --git a/src/plus/core.ts b/src/plus/core.ts
 new file mode 100644
-index 0000000..05ccd20
+index 0000000..8cceb27
 --- /dev/null
 +++ b/src/plus/core.ts
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,76 @@
 +export type Zone='normal'|'adult'|'sensitive'
 +export const labels={normal:'普通',adult:'成人',sensitive:'敏感'}
 +export const features={covers:'封面增量加载',queue:'播放队列',dates:'发布时间与筛选',viewport:'画面增强',home:'片源导航',landing:'简洁首页',filter:'筛选与排序',zones:'额外分区过滤（可选）'}
@@ -1137,11 +1146,20 @@ index 0000000..05ccd20
 +     const batch=await this.prepare(entries.map(e=>e.k))
 +     this.active.add(batch)
 +     let changed=false
-+     entries.forEach(({k,slot},j)=>{if(this.slots.get(k)===slot){slot.url=batch.urls[j];slot.batch=batch;changed=true}})
++     entries.forEach(({k,slot},j)=>{
++      if(this.slots.get(k)!==slot)return
++      const url=batch.urls[j]
++      if(!url){this.slots.delete(k);return}
++      slot.url=url;slot.batch=batch;changed=true
++     })
 +     this.collect()
 +     if(changed)this.notify()
 +    }catch{
-+     if(retry)for(const e of entries)if(this.slots.get(e.k)===e.slot)await load([e],false)
++     if(retry){
++      for(const e of entries)if(this.slots.get(e.k)===e.slot)await load([e],false)
++     }else{
++      for(const {k,slot} of entries)if(this.slots.get(k)===slot)this.slots.delete(k)
++     }
 +    }
 +   }
 +   await load(chunk,true)
@@ -1175,11 +1193,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..3823a95
+index 0000000..cce9bff
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.3.1'
++export const hostVersion='0.3.2'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -1568,10 +1586,10 @@ index 0000000..fe20568
 +assert.throws(()=>read({...widget,name:'示'.repeat(12000)}),/过大/)
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..dba4d80
+index 0000000..f193d90
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,52 @@
 +import assert from 'node:assert/strict'
 +import {readFileSync} from 'node:fs'
 +import {Pool,scope,advance,present,validate,scaleFor} from '../../src/plus/core.ts'
@@ -1600,6 +1618,23 @@ index 0000000..dba4d80
 +await late
 +assert.equal(new Set(done).size,done.length)
 +assert.equal(done.length,counts.length)
++let tries=0
++const recovered=new Pool(async()=>{
++ tries++
++ if(tries<3)throw Error('temporary failure')
++ return {sessionId:'recovered',urls:['restored']}
++},()=>{},()=>{})
++await recovered.sync(['same-cover'])
++assert.equal(recovered.get('same-cover'),undefined)
++await recovered.sync(['same-cover'])
++assert.equal(recovered.get('same-cover'),'restored')
++assert.equal(tries,3)
++
++let emptyTries=0
++const empty=new Pool(async()=>({sessionId:'empty-'+ ++emptyTries,urls:emptyTries===1?[]:['recovered-empty']}),()=>{},()=>{})
++await empty.sync(['same-cover'])
++await empty.sync(['same-cover'])
++assert.equal(empty.get('same-cover'),'recovered-empty')
 +assert.equal(advance(['a','b','c'],'a',0,false,[]),'b')
 +assert.equal(advance(['a','b','c'],'a',3,false,[]),undefined)
 +assert.equal(advance(['a'],'a',1,true,['a']),undefined)
@@ -1609,10 +1644,10 @@ index 0000000..dba4d80
 +assert.equal(scaleFor(1920,1080,90),1080/1920)
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..fc0ad66
+index 0000000..2b9c24b
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,188 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -1637,6 +1672,7 @@ index 0000000..fc0ad66
 + export const libraryKey=JSON.stringify,useHost=()=>host,useStore=()=>({stack:[],push(){},replace(){}})
 + window.batches=[];window.freed=[]
 + export async function pluginCommand(_,params){
++ if(window.failCovers){window.failedCoverCalls=(window.failedCoverCalls||0)+1;throw Error('simulated unavailable network')}
 + const id=window.batches.push(params.assets.length)
 + await new Promise(r=>setTimeout(r,30))
 + return {sessionId:id,urls:params.assets.map(k=>'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="2" height="2"%3E%3C/svg%3E%23'+k)}}
@@ -1784,6 +1820,19 @@ index 0000000..fc0ad66
 +await page.addScriptTag({content:outputFiles.find(x=>x.path.endsWith('.js')).text})
 +await page.waitForSelector('.hpp-media-card')
 +assert.equal(await page.evaluate(()=>q.preferenceFlags().queue),false)
++const recovery=await browser.newPage()
++try{
++ recovery.on('pageerror',e=>errors.push(e.message))
++ await recovery.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
++ await recovery.goto('http://localhost/')
++ await recovery.evaluate(()=>{window.failCovers=true})
++ await recovery.addScriptTag({content:outputFiles.find(x=>x.path.endsWith('.js')).text})
++ await recovery.waitForFunction(()=>window.failedCoverCalls===41)
++ assert.equal(await recovery.locator('.hpp-cards img').count(),0)
++ await recovery.evaluate(()=>{window.failCovers=false;window.dispatchEvent(new Event('online'))})
++ await recovery.waitForFunction(()=>document.querySelectorAll('.hpp-cards img').length===40)
++ console.log('Cover network recovery passed without reloading or replacing cards')
++}finally{await recovery.close()}
 +assert.deepEqual(errors,[])
 +console.log('Q, 20 entries, zone isolation, session cleanup, rotation and reset passed')
 +}finally{await browser.close()}

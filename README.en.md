@@ -1,4 +1,6 @@
-# HGhub Plus 0.3.1
+# HGhub Plus 0.3.2
+
+[Changelog](CHANGELOG.md)
 
 Unofficial Windows x64 companion build for HGhub 0.0.11. No content providers, subscription lists or user profiles are bundled. This distribution includes a source patch against the pinned upstream revision. See [NOTICE](NOTICE.md), [license](LICENSE), [disclaimer](DISCLAIMER.md) and [mod format](MODS.md).
 
