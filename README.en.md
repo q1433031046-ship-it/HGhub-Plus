@@ -1,4 +1,4 @@
-# HGhub Plus 0.3.2
+# HGhub Plus 0.3.3
 
 [Changelog](CHANGELOG.md)
 

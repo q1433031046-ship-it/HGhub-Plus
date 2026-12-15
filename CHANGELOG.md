@@ -1,5 +1,14 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.3.3 · Windows x64
+
+- 播放失败时，如果片源提供可直接打开的 HTTPS 原网页，会显示「打开原网页」。点击后才用默认浏览器打开当前视频原页。
+- 只有媒体流、链接附带查询参数或网页地址不可用时，不显示此入口；不会自动跳转或交给浏览器播放临时流。
+
+### English
+
+- On playback failure, offer to open a source-provided HTTPS page in the default browser. The app never opens it automatically or substitutes a media stream.
+
 ## 0.3.2 · Windows x64
 
 - 待看支持双向切换：按 Q 或点 ＋ 加入，再按 Q 或点 ✓ 移出。正在播放的项目不会被误删。

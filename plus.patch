@@ -1,3 +1,15 @@
+diff --git a/docs/plugin-protocol/IMPLEMENTATION.md b/docs/plugin-protocol/IMPLEMENTATION.md
+index d768d61..91caf37 100644
+--- a/docs/plugin-protocol/IMPLEMENTATION.md
++++ b/docs/plugin-protocol/IMPLEMENTATION.md
+@@ -32,6 +32,7 @@
+ | 媒体 | 随机端口 loopback HTTP 服务，progressive 流式代理与真实 Range/HEAD/206/416，HLS 主/子清单及 URI 属性改写 |
+ | 资源归属 | 解析器匹配/选择；解析器独立 Cookie、请求头和变换；源与解析器字幕保留各自提供者；同一解析动作共享预算 |
+ | SRT 字幕 | 按轨道 format 读取并转为 UTF-8 VTT，不依赖扩展名或上游 MIME；保留语言、标签、默认项及提供者请求环境；输入/输出各限 8 MiB，Range/HEAD 对转换后内容计算 |
++| 原网页备用入口 | 当前源提供无需查询参数的 HTTPS 页面流时，播放失败可由用户主动打开原网页；不外传签名地址、媒体流、请求头或 Cookie，不自动导航。 |
+ | 外部流 | 源/解析器返回 external 后由宿主生成确认目标；点播和共用播放器显示地址，点击确认才交系统打开；取消、过期及系统打开失败可见，不传头/Cookie/变换，不建立代理会话；预加载不触发外部打开 |
+ | 字节变换 | 有界图片/清单/分片/密钥的原生 AES-CBC、plugin transformResource；对输出计算局部范围 |
+ | 会话 | 图片批次和播放会话；释放取消传输，依赖插件停用/移除/更新/设置变更时释放；修订校验防止旧会话使用新环境 |
 diff --git a/index.html b/index.html
 index 959d463..1e98023 100644
 --- a/index.html
@@ -109,6 +121,62 @@ index 691df99..3487ad5 100644
  tempfile = "3"
  
  [target.'cfg(target_os = "android")'.dependencies]
+diff --git a/src-tauri/crates/hpp/src/media.rs b/src-tauri/crates/hpp/src/media.rs
+index 0308157..86e8954 100644
+--- a/src-tauri/crates/hpp/src/media.rs
++++ b/src-tauri/crates/hpp/src/media.rs
+@@ -541,6 +541,15 @@ impl PluginManager {
+             .collect::<Vec<_>>();
+         if selected["kind"] == "page" {
+             let url = selected["url"].as_str().unwrap();
++            // Do not pass signed resolver URLs, credentials, or temporary playback URLs to the UI.
++            if let Some(target) = crate::network_policy::parse_target_with_mode(url, true)
++                .ok()
++                .filter(|target| target.scheme() == "https"
++                    && target.query().is_none()
++                    && target.fragment().is_none())
++            {
++                choices["originalPageUrl"] = json!(target.as_str());
++            }
+             let host = crate::resolver_preferences::hostname(
+                 url::Url::parse(url).unwrap().host_str().unwrap(),
+             )?;
+diff --git a/src-tauri/crates/hpp/tests/resolver_preferences.rs b/src-tauri/crates/hpp/tests/resolver_preferences.rs
+index 09ea382..5739ae7 100644
+--- a/src-tauri/crates/hpp/tests/resolver_preferences.rs
++++ b/src-tauri/crates/hpp/tests/resolver_preferences.rs
+@@ -7,7 +7,7 @@ export const meta={id:'fixture.routing',name:'路由测试',version:'1.0.0',prot
+ export default ()=>({media:{
+   getDetail({id}){return {id,title:id,playlists:[{id:'main',episodes:[]}]};},
+   resolvePlayback(p){return {streams:[{kind:'page',
+-    url:'https://'+(p.mediaId==='other'?'other.example':p.mediaId==='sub'?'sub.page.example':'page.example')+'/private-path?token=secret-token',
++    url:'https://'+(p.mediaId==='other'?'other.example':p.mediaId==='sub'?'sub.page.example':'page.example')+(p.mediaId==='public'?'/watch/episode-1':'/private-path?token=secret-token'),
+     ...(p.mediaId==='pinned'?{resolverId:'fixture.resolver.a'}:{})}]};}
+ }});
+ "#;
+@@ -50,6 +50,22 @@ async fn install(manager: &Arc<PluginManager>) {
+     }
+ }
+ 
++#[tokio::test]
++async fn public_original_page_is_available_before_and_after_resolving_but_signed_page_is_not() {
++    let dir = tempfile::tempdir().unwrap();
++    let manager = Arc::new(PluginManager::open(dir.path().into()).unwrap());
++    install(&manager).await;
++
++    let failure = prepare(&manager, "public", json!({})).await.unwrap_err();
++    assert_eq!(failure.playback_choices.unwrap()["originalPageUrl"], "https://page.example/watch/episode-1");
++
++    let choose = json!({"resolverId":"fixture.resolver.b","resolverHost":"page.example"});
++    let prepared = prepare(&manager, "public", choose.clone()).await.unwrap();
++    assert_eq!(prepared["choices"]["originalPageUrl"], "https://page.example/watch/episode-1");
++    let signed = prepare(&manager, "one", choose).await.unwrap();
++    assert!(signed["choices"].get("originalPageUrl").is_none());
++}
++
+ #[tokio::test]
+ async fn remembered_resolver_is_exact_host_scoped_persistent_and_subordinate_to_explicit_choices() {
+     let dir = tempfile::tempdir().unwrap();
 diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
 index 8f02382..dde1bb3 100644
 --- a/src-tauri/src/lib.rs
@@ -427,6 +495,64 @@ index 0b90dba..f350f51 100644
          </div>
        </div>
      </nav>
+diff --git a/src/components/Feed.tsx b/src/components/Feed.tsx
+index 3f69fc3..eb3760d 100644
+--- a/src/components/Feed.tsx
++++ b/src/components/Feed.tsx
+@@ -32,13 +32,14 @@ export interface FeedPresentation {
+ }
+ export interface FeedProps extends FeedPresentation {
+   media: PreparedMedia | null; position: number; active?: boolean; preparing?: boolean; error?: string; onRetry?: () => void;
++  onOpenOriginalPage?: () => Promise<void>;
+   onPosition: (t: number, duration?: number) => void; onFailure: () => void;
+   onPlaying?: () => void; onStopped?: () => void; onEnded?: () => void;
+   onBuffer?: (seconds: number) => void; onWaiting?: () => void;
+ }
+ /** Restored from 5f88442 Feed: shared desktop chrome and mobile gestures.
+  * Plugin adapters own metadata, sessions and persistence; this component owns presentation. */
+-export default function Feed({media, position, active=true, preparing=false, error="", onRetry, onPosition, onFailure, onPlaying, onStopped, onEnded, onBuffer, onWaiting,
++export default function Feed({media, position, active=true, preparing=false, error="", onRetry, onOpenOriginalPage, onPosition, onFailure, onPlaying, onStopped, onEnded, onBuffer, onWaiting,
+  previewBadge, title="", author="", description="", score, poster:posterUrl, episodeLabel="", qualityLabel, episodeCount=0, favorite=false, onFavorite,
+  playIntent=0, mode="full", onOpenDetail, panels={}, social, onPanelChange, onBack, onNext, onPrevious, onNextEpisode, onPreviousEpisode, queueIndex=0, total=1, previousPreview, nextPreview}: FeedProps) {
+   const store=useStore(), {muted,setMuted,volume,setVolume}=store;
+@@ -50,6 +51,12 @@ export default function Feed({media, position, active=true, preparing=false, err
+   const [hint,setHint]=useState("");
+   const toast=(message:string,_kind?:string)=>setHint(message);
+   useEffect(()=>{if(!hint)return;const t=window.setTimeout(()=>setHint(""),2200);return()=>window.clearTimeout(t);},[hint]);
++  const originalPageButton = onOpenOriginalPage && (
++    <button type="button" className="px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
++      onClick={() => { void onOpenOriginalPage().catch(() => setHint("无法打开原网页")); }}>
++      打开原网页
++    </button>
++  );
+   const [subtitle,setSubtitle]=useState(-1);
+   useEffect(()=>setSubtitle(media?.playback.subtitles?.filter(t=>t.format==="vtt").findIndex(t=>t.default)??-1),[playKey]);
+   const [playbackTime, setTime] = useState(0);
+@@ -665,7 +672,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+                   {waiting && !err && !paused && (
+                     <div role="status" aria-label="正在加载视频" className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"><div className="w-9 h-9 spinner" /></div>
+                   )}
+-                  {err && (
++                  {(err || (error && onOpenOriginalPage)) && (
+                     <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+                       <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
+                         <span>视频暂时无法加载</span>
+@@ -674,6 +681,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+                           onClick={() => { setErr(""); onRetry?.(); }}>
+                           重新加载
+                         </button>
++                        {originalPageButton}
+                       </div>
+                     </div>
+                   )}
+@@ -786,6 +794,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+                       onClick={() => { setErr(""); setPhase('loading'); onRetry?.(); }}>
+                       重新加载
+                     </button>
++                    {originalPageButton}
+                   </div>
+                 </div>
+               )}
 diff --git a/src/components/PlayerControls.tsx b/src/components/PlayerControls.tsx
 index 25d8c99..9501a38 100644
 --- a/src/components/PlayerControls.tsx
@@ -654,9 +780,18 @@ index 5abaabd..5ea8716 100644
      cover={item.cover ? urls[index++] : undefined} onOpen={() => open(item)}/>)}</>;
  }
 diff --git a/src/plugins/PluginMediaDetail.tsx b/src/plugins/PluginMediaDetail.tsx
-index 8fa43a7..fff55a1 100644
+index 8fa43a7..030e563 100644
 --- a/src/plugins/PluginMediaDetail.tsx
 +++ b/src/plugins/PluginMediaDetail.tsx
+@@ -2,7 +2,7 @@ import { WatchBadge, watchLabel, useObserveWatchCounts, useWorkWatchStatus } fro
+ import { buildCatalogue, episodeIdentity, observedPlaybackStatus, progressByEpisode, type WatchStatus } from "./watchStatus";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import { useHost, libraryKey, type LocalProgress } from "./HostContext";
+-import { pluginCommand, pluginError, releaseMedia, onPluginAuthSuccess, onPluginAuthFailure, type InstalledPlugin, type PreparedMedia, type PlaybackChoices } from "./client";
++import { pluginCommand, pluginError, releaseMedia, openPluginLink, onPluginAuthSuccess, onPluginAuthFailure, type InstalledPlugin, type PreparedMedia, type PlaybackChoices } from "./client";
+ import { NextEpisode } from './nextEpisode';
+ import { playbackTiming } from './playbackTiming';
+ import { initialPlaybackSelection, rememberPlaybackSelection, type PlaybackSelection } from "./playbackSelection";
 @@ -42,6 +42,7 @@ function resumeList(detail: MediaDetail, resume: LocalProgress) {
    const candidates = detail.playlists.filter(p => hasEpisode(p) || p.next);
    return candidates.length === 1 && hasEpisode(candidates[0]) ? candidates[0] : undefined;
@@ -679,7 +814,15 @@ index 8fa43a7..fff55a1 100644
    const [detailRound, setDetailRound] = useState(0);
    const [needsDetail, setNeedsDetail] = useState(!entryEpisodeId || !homePreview);
    const [episodePage, setEpisodePage] = useState(0);
-@@ -291,7 +294,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -250,6 +253,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       if (n !== sequence.current) return; setEpisode(current.current?.ep || ep); setError(pluginError(e));
+       const available = (e as { playbackChoices?: PreparedMedia["choices"] })?.playbackChoices;
+       if (available) setChoices(available);
++      else if (reason === "refresh" && previousSession) setChoices(previousSession.choices);
+       if (available?.external) {
+         if (session.current) releaseMedia(session.current.sessionId);
+         session.current = null; setMedia(null); setEpisode(ep);
+@@ -291,7 +295,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        const resume = entry?.lastProgress;
        let list = (resume && resumeList(detail, resume)) || detail.playlists[0];
        if (!list) { setError("暂无可播放分集"); return; }
@@ -688,7 +831,7 @@ index 8fa43a7..fff55a1 100644
        const cursors = new Set<string>();
        while ((!list.episodes.length || (wanted && !list.episodes.some(e => e.id === wanted))) && list.next && !cursors.has(list.next) && plugin.methods.includes("media.listEpisodes")) {
          cursors.add(list.next);
-@@ -434,6 +437,11 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -434,10 +438,17 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      {resume&&<button disabled={busy} onClick={()=>{const list=resumeList(detail,resume),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
      {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
    const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
@@ -697,10 +840,16 @@ index 8fa43a7..fff55a1 100644
 +    const t=setTimeout(()=>finish(queued,true),2200)
 +    return()=>clearTimeout(t)
 +  },[queued,error,busy,media])
++  const originalPageUrl = active && !busy ? choices?.originalPageUrl : undefined;
    return <div className={`legacy-media-page ${fullPlayback ? "hg-watching" : homePreview ? "hg-discovering" : "hg-detail-entry"}`}>
      {active && !busy && choices?.external && <div className="absolute inset-x-4 top-4 z-50"><ExternalPlayback key={choices.external.url} target={choices.external}/></div>}
      {playbackRequested &&
-@@ -470,7 +478,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+     <PluginPlayer {...presentation} playIntent={playIntent} mode={fullPlayback ? "full" : "preview"} onOpenDetail={openDetail} media={canPlay?media:null} preparing={busy && (transitioning.current || !media)} active={active && !detailOpen && !transitioning.current} position={position.current} error={error} onRetry={refresh}
++      onOpenOriginalPage={originalPageUrl ? () => openPluginLink(originalPageUrl) : undefined}
+       previousPreview={fullPlayback ? previousEpisode ? {title:previousEpisode.label || '上一集',poster} : undefined : presentation.previousPreview}
+       nextPreview={fullPlayback ? nextEpisode ? {title:nextEpisode.label || '下一集',poster} : undefined : presentation.nextPreview}
+       onPanelChange={panel=>{if(panel==='detail'||panel==='episodes')setNeedsDetail(true);}}
+@@ -470,7 +481,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
        onPlaying={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;playing.current=true;viewing.current.started=true;progress.playing();prepareNext();}}
        onStopped={()=>{playing.current=false;prefetch.stopWarm();if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;progress.pause();void save().catch(e=>setError(pluginError(e)));}}
@@ -710,9 +859,18 @@ index 8fa43a7..fff55a1 100644
        favorite={!!entry?.favorite} onFavorite={favoriteAction} onClose={()=>{setDetailOpen(false);if(!homePreview&&!fullPlayback)onBack?.();}}
        onPlay={beginPlayback} busy={busy || !canPlay || !detail || (!media && !currentList?.episodes.some(ep=>!ep.locked) && !currentList?.next)}
 diff --git a/src/plugins/client.ts b/src/plugins/client.ts
-index 380c685..d9f672b 100644
+index 380c685..b3b1ec5 100644
 --- a/src/plugins/client.ts
 +++ b/src/plugins/client.ts
+@@ -12,7 +12,7 @@ export interface PreparedMedia {
+   requestedAt?: number;
+   sessionId: string; url: string; format: "hls" | "progressive"; providerId: string;
+   playback: Omit<PlaybackInfo, "streams">;
+-  choices: { source: PlaybackChoices; resolver?: PlaybackChoices; resolverRoute?: ResolverRoute; external?: ExternalMedia };
++  choices: { source: PlaybackChoices; resolver?: PlaybackChoices; resolverRoute?: ResolverRoute; external?: ExternalMedia; originalPageUrl?: string };
+ }
+ export interface ExternalMedia { url: string; app?: string | null; mime?: string | null; expiresAt?: number | null }
+ export interface ResolverRoute {
 @@ -41,10 +41,12 @@ export function onPluginAuthSuccess(listener: (id: string) => void) {
    authSuccessListeners.add(listener);
    return () => { authSuccessListeners.delete(listener); };
@@ -1193,11 +1351,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..cce9bff
+index 0000000..41e4302
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.3.2'
++export const hostVersion='0.3.3'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],

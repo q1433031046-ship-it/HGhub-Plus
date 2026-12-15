@@ -1,4 +1,4 @@
-# HGhub Plus 0.3.2 · Windows x64
+# HGhub Plus 0.3.3 · Windows x64
 
 [更新日志](CHANGELOG.md)
 
@@ -8,7 +8,7 @@
 
 ## 下载与快速上手
 
-**[下载 Windows 64 位便携版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.2/HGhub-Plus-0.3.2-Windows-x64.zip)**　·　[查看更新记录](https://github.com/q1433031046-ship-it/HGhub-Plus/releases)
+**[下载 Windows 64 位便携版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.3/HGhub-Plus-0.3.3-Windows-x64.zip)**　·　[查看更新记录](https://github.com/q1433031046-ship-it/HGhub-Plus/releases)
 
 下载文件名含 `Windows-x64` 的压缩包，完整解压后打开 `HGhub Plus.exe`。GitHub 自动生成的 Source code 压缩包供开发者使用。
 
@@ -16,7 +16,8 @@
 | --- | --- |
 | 挑选待看的视频 | 鼠标停在封面上按 **Q**，或点击封面的 **＋**。再按 Q 或点 ✓ 移出，待看面板开着也能用 |
 | 调整横竖屏和黑边 | 播放时按 **R** 旋转，按住 **Alt** 滚动鼠标滚轮缩放，按 **0** 复位 |
-| 查看增强版版本号 | 左侧打开 **模组中心**。0.3.2 是增强版版本，0.0.11 是当前上游基线 |
+| 播放失败 | 有原网页时，可点 **打开原网页**，交给默认浏览器播放 |
+| 查看增强版版本号 | 左侧打开 **模组中心**。0.3.3 是增强版版本，0.0.11 是当前上游基线 |
 | 制作界面模组 | 查看[中文开发指南](MODS.md)，从快捷筛选示例开始 |
 
 ## 使用须知
