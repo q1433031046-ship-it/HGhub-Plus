@@ -1,4 +1,4 @@
-# HGhub Plus 0.3.3 · Windows x64
+# HGhub Plus 0.3.4 · Windows x64
 
 [更新日志](CHANGELOG.md)
 
@@ -8,7 +8,7 @@
 
 ## 下载与快速上手
 
-**[下载 Windows 64 位便携版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.3/HGhub-Plus-0.3.3-Windows-x64.zip)**　·　[查看更新记录](https://github.com/q1433031046-ship-it/HGhub-Plus/releases)
+**[下载 Windows 64 位便携版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.4/HGhub-Plus-0.3.4-Windows-x64.zip)**　·　[查看更新记录](https://github.com/q1433031046-ship-it/HGhub-Plus/releases)
 
 下载文件名含 `Windows-x64` 的压缩包，完整解压后打开 `HGhub Plus.exe`。GitHub 自动生成的 Source code 压缩包供开发者使用。
 
@@ -16,8 +16,8 @@
 | --- | --- |
 | 挑选待看的视频 | 鼠标停在封面上按 **Q**，或点击封面的 **＋**。再按 Q 或点 ✓ 移出，待看面板开着也能用 |
 | 调整横竖屏和黑边 | 播放时按 **R** 旋转，按住 **Alt** 滚动鼠标滚轮缩放，按 **0** 复位 |
-| 播放失败 | 有原网页时，可点 **打开原网页**，交给默认浏览器播放 |
-| 查看增强版版本号 | 左侧打开 **模组中心**。0.3.3 是增强版版本，0.0.11 是当前上游基线 |
+| 播放失败 | 核对按钮上的域名，点击 **打开原网页** 后由系统浏览器打开。网站可能要求登录或限制播放 |
+| 查看增强版版本号 | 侧栏、设置和模组中心显示 Plus 0.3.4。设置中的“关于”另列上游 HGhub 0.0.11 |
 | 制作界面模组 | 查看[中文开发指南](MODS.md)，从快捷筛选示例开始 |
 
 ## 使用须知
@@ -48,6 +48,8 @@
 第一条命令查询上游稳定标签。第二条默认使用固定的 v0.0.11，依次应用补丁、测试并构建。成功后可查看构建目录中的 `verified.json` 和 `src-tauri/target/release/huangguo-client.exe`。本项目使用 PolyForm Noncommercial 1.0.0 许可，仅限许可允许的非商业用途。
 
 ## 更新与回退
+
+在 **设置 → 关于 → 检查更新** 手动查询本项目的 GitHub 正式版。检查时会连接 GitHub，找到新版后可打开发布页自行下载。升级前请先退出客户端并备份资料。
 
 打开模组中心时会读取本地 Programs/HGhub 目录及其一级子目录中 HGhub.exe 的产品版本。版本号一致仅表示基线相符。模组中心打开期间每十秒检查程序旁的 Mods 目录，优先展示同一标识的较高版本。审批后原位加载。切换分区或安全模式时重置页面。升级前可导出当前包，上一版本可回退。依赖不满足时，先处理依赖项。异常组件会被停用。
 

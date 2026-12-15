@@ -1,4 +1,4 @@
-export const hostVersion='0.3.3'
+export const hostVersion='0.3.4'
 export const capabilities={
  covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
  filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],

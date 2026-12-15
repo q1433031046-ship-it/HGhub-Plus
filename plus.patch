@@ -108,6 +108,24 @@ index 0000000..1f41dc5
 +    "value": 1
 +  }
 +]
+diff --git a/scripts/test-app-updates.mjs b/scripts/test-app-updates.mjs
+index 57e37d7..a82c56f 100644
+--- a/scripts/test-app-updates.mjs
++++ b/scripts/test-app-updates.mjs
+@@ -20,11 +20,11 @@ for (const value of ['latest', 'v1.2', '1.02.3', '1.2.3-01', '1.2.3\n', '1.2.3/f
+   assert.throws(() => compareVersions(value, '0.0.1'), /版本号/);
+ }
+ const controller = new AbortController();
+-const release = (tag = 'v0.0.2') => ({ tag_name: tag, html_url: `https://github.com/Minireel/HGhub/releases/tag/${tag}`, draft: false, prerelease: false });
++const release = (tag = 'v0.0.2') => ({ tag_name: tag, html_url: `https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/${tag}`, draft: false, prerelease: false });
+ function respond(body, status = 200, headers = {}) {
+   globalThis.fetch = async (url, options) => {
+     calls++;
+-    assert.equal(url, 'https://api.github.com/repos/Minireel/HGhub/releases/latest');
++    assert.equal(url, 'https://api.github.com/repos/q1433031046-ship-it/HGhub-Plus/releases/latest');
+     assert.equal(options.credentials, 'omit');
+     assert.equal(options.cache, 'no-store');
+     assert.equal(options.signal, controller.signal);
 diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
 index 691df99..3487ad5 100644
 --- a/src-tauri/Cargo.toml
@@ -370,15 +388,16 @@ index 0000000..5c498f5
 +    versions
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..adac586 100644
+index 5b5d679..f7d8774 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
  {
    "$schema": "https://schema.tauri.app/config/2",
 -  "productName": "HGhub",
+-  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-   "version": "0.0.11",
++  "version": "0.3.4",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -456,10 +475,31 @@ index 9c54223..926021f 100644
      {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
      {app.platform==="windows"&&<ResizeHandles/>}
    </div>;
+diff --git a/src/appUpdates.ts b/src/appUpdates.ts
+index 1fa8d4b..0715b49 100644
+--- a/src/appUpdates.ts
++++ b/src/appUpdates.ts
+@@ -1,5 +1,5 @@
+-const RELEASE_API = "https://api.github.com/repos/Minireel/HGhub/releases/latest";
+-const RELEASE_PREFIX = "https://github.com/Minireel/HGhub/releases/tag/";
++const RELEASE_API = "https://api.github.com/repos/q1433031046-ship-it/HGhub-Plus/releases/latest";
++const RELEASE_PREFIX = "https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/";
+ 
+ export type AppRelease = { tag: string; url: string; available: boolean };
+ 
 diff --git a/src/components/DesktopChrome.tsx b/src/components/DesktopChrome.tsx
-index 0b90dba..f350f51 100644
+index 0b90dba..afbd18f 100644
 --- a/src/components/DesktopChrome.tsx
 +++ b/src/components/DesktopChrome.tsx
+@@ -1,7 +1,7 @@
+ import { useEffect, useState } from "react";
+ import { getCurrentWindow } from "@tauri-apps/api/window";
+ import { useStore, type Tab } from "../store";
+-import { APP_VERSION } from "../environment";
++import { hostVersion } from "../plus/mods";
+ import {
+   IPin, IClose, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar, ICpu,
+   ISquare, ISun, IUser, IUserF, Logo,
 @@ -48,7 +48,7 @@ export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; o
        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button")) appWindow().toggleMaximize().catch(() => {}); }}>
        <div className="win-wordmark" data-tauri-drag-region>
@@ -491,18 +531,19 @@ index 0b90dba..f350f51 100644
              </span>
            </button>
 -          <span className="win-sidebar-version">HGhub for {platform === "macos" ? "macOS" : platform === "linux" ? "Linux" : "Windows"} {APP_VERSION}</span>
-+          <span className="win-sidebar-version">HGhub Plus for {platform === "macos" ? "macOS" : platform === "linux" ? "Linux" : "Windows"} {APP_VERSION}</span>
++          <span className="win-sidebar-version">HGhub Plus for {platform === "macos" ? "macOS" : platform === "linux" ? "Linux" : "Windows"} {hostVersion}</span>
          </div>
        </div>
      </nav>
 diff --git a/src/components/Feed.tsx b/src/components/Feed.tsx
-index 3f69fc3..eb3760d 100644
+index 3f69fc3..5e4d011 100644
 --- a/src/components/Feed.tsx
 +++ b/src/components/Feed.tsx
-@@ -32,13 +32,14 @@ export interface FeedPresentation {
+@@ -32,13 +32,15 @@ export interface FeedPresentation {
  }
  export interface FeedProps extends FeedPresentation {
    media: PreparedMedia | null; position: number; active?: boolean; preparing?: boolean; error?: string; onRetry?: () => void;
++  originalPageHost?: string;
 +  onOpenOriginalPage?: () => Promise<void>;
    onPosition: (t: number, duration?: number) => void; onFailure: () => void;
    onPlaying?: () => void; onStopped?: () => void; onEnded?: () => void;
@@ -511,33 +552,33 @@ index 3f69fc3..eb3760d 100644
  /** Restored from 5f88442 Feed: shared desktop chrome and mobile gestures.
   * Plugin adapters own metadata, sessions and persistence; this component owns presentation. */
 -export default function Feed({media, position, active=true, preparing=false, error="", onRetry, onPosition, onFailure, onPlaying, onStopped, onEnded, onBuffer, onWaiting,
-+export default function Feed({media, position, active=true, preparing=false, error="", onRetry, onOpenOriginalPage, onPosition, onFailure, onPlaying, onStopped, onEnded, onBuffer, onWaiting,
++export default function Feed({media, position, active=true, preparing=false, error="", onRetry, originalPageHost, onOpenOriginalPage, onPosition, onFailure, onPlaying, onStopped, onEnded, onBuffer, onWaiting,
   previewBadge, title="", author="", description="", score, poster:posterUrl, episodeLabel="", qualityLabel, episodeCount=0, favorite=false, onFavorite,
   playIntent=0, mode="full", onOpenDetail, panels={}, social, onPanelChange, onBack, onNext, onPrevious, onNextEpisode, onPreviousEpisode, queueIndex=0, total=1, previousPreview, nextPreview}: FeedProps) {
    const store=useStore(), {muted,setMuted,volume,setVolume}=store;
-@@ -50,6 +51,12 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -50,6 +52,12 @@ export default function Feed({media, position, active=true, preparing=false, err
    const [hint,setHint]=useState("");
    const toast=(message:string,_kind?:string)=>setHint(message);
    useEffect(()=>{if(!hint)return;const t=window.setTimeout(()=>setHint(""),2200);return()=>window.clearTimeout(t);},[hint]);
 +  const originalPageButton = onOpenOriginalPage && (
 +    <button type="button" className="px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
 +      onClick={() => { void onOpenOriginalPage().catch(() => setHint("无法打开原网页")); }}>
-+      打开原网页
++      打开原网页{originalPageHost && <bdi className="block text-[11px] max-w-[220px] break-all">{originalPageHost}</bdi>}
 +    </button>
 +  );
    const [subtitle,setSubtitle]=useState(-1);
    useEffect(()=>setSubtitle(media?.playback.subtitles?.filter(t=>t.format==="vtt").findIndex(t=>t.default)??-1),[playKey]);
    const [playbackTime, setTime] = useState(0);
-@@ -665,7 +672,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -665,7 +673,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                    {waiting && !err && !paused && (
                      <div role="status" aria-label="正在加载视频" className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"><div className="w-9 h-9 spinner" /></div>
                    )}
 -                  {err && (
-+                  {(err || (error && onOpenOriginalPage)) && (
++                  {(err || error) && (
                      <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
                        <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
                          <span>视频暂时无法加载</span>
-@@ -674,6 +681,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -674,6 +682,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                            onClick={() => { setErr(""); onRetry?.(); }}>
                            重新加载
                          </button>
@@ -545,7 +586,7 @@ index 3f69fc3..eb3760d 100644
                        </div>
                      </div>
                    )}
-@@ -786,6 +794,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -786,6 +795,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                        onClick={() => { setErr(""); setPhase('loading'); onRetry?.(); }}>
                        重新加载
                      </button>
@@ -618,6 +659,45 @@ index c2ff36e..9bed3a1 100644
 +    <Profile/>
    </React.StrictMode>,
  );
+diff --git a/src/plugins/ApplicationSettings.tsx b/src/plugins/ApplicationSettings.tsx
+index ec04383..b3e91df 100644
+--- a/src/plugins/ApplicationSettings.tsx
++++ b/src/plugins/ApplicationSettings.tsx
+@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
+ import { invoke } from "@tauri-apps/api/core";
+ import { checkAppUpdate, type AppRelease } from "../appUpdates";
+ import { useStore, type Tab } from "../store";
++import { hostVersion } from "../plus/mods";
+ import { APP_VERSION, isMobile } from "../environment";
+ import { useHost } from "./HostContext";
+ import { BrowseFrame, Notice } from "./BrowsePages";
+@@ -63,7 +64,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void })
+         </div></details>
+       </Section>
+       <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
+-      <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器"/><AppUpdateSetting/></Section>
++      <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub Plus ${hostVersion} · 上游 HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器"/><AppUpdateSetting/></Section>
+     </div></div></div>
+     {picker&&<SourcePicker plugins={available} close={()=>setPicker(false)} manage={()=>app.push({kind:"plugins"})}/>}
+   </div>;
+@@ -71,7 +72,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void })
+ 
+ function AppUpdateSetting() {
+   const [checking, setChecking] = useState(false), [opening, setOpening] = useState(false);
+-  const [message, setMessage] = useState("手动检查 GitHub 正式 Release"), [error, setError] = useState("");
++  const [message, setMessage] = useState("手动检查 HGhub Plus 正式版"), [error, setError] = useState("");
+   const [release, setRelease] = useState<AppRelease | null>(null);
+   const active = useRef<AbortController | null>(null);
+   useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
+@@ -82,7 +83,7 @@ function AppUpdateSetting() {
+     setChecking(true); setError(""); setRelease(null); setMessage("正在检查更新…");
+     const timeout = window.setTimeout(() => controller.abort(), 15_000);
+     try {
+-      const result = await checkAppUpdate(APP_VERSION, controller.signal);
++      const result = await checkAppUpdate(hostVersion, controller.signal);
+       if (active.current !== controller) return;
+       setRelease(result);
+       setMessage(result ? result.available ? `发现新版本 ${result.tag}` : `暂无更新 · 最新发布 ${result.tag}` : "暂无正式发布版本");
 diff --git a/src/plugins/BrowsePages.tsx b/src/plugins/BrowsePages.tsx
 index 4cf907b..f17296a 100644
 --- a/src/plugins/BrowsePages.tsx
@@ -726,10 +806,15 @@ index 1088978..ae384bb 100644
 +  return <Ctx.Provider value={{ watchMetadata, observeWatchMetadata, sourceTags, saveSourceTags, plugins, sources, library:visibleLibrary, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
  }
 diff --git a/src/plugins/MediaCards.tsx b/src/plugins/MediaCards.tsx
-index 5abaabd..5ea8716 100644
+index 5abaabd..8207569 100644
 --- a/src/plugins/MediaCards.tsx
 +++ b/src/plugins/MediaCards.tsx
-@@ -5,7 +5,10 @@ import { useEffect, useState } from "react";
+@@ -1,11 +1,14 @@
+ import { WatchBadge, useObserveWatchCounts, useWorkWatchStatus } from "./WatchBadge";
+ import type { WatchStatus } from "./watchStatus";
+ import { IPlayF } from "../icons";
+-import { useEffect, useState } from "react";
++import { useEffect, useLayoutEffect, useRef, useState } from "react";
  import type { ImageRef, MediaItem } from "./protocol";
  import { pluginCommand, releaseMedia } from "./client";
  
@@ -741,11 +826,44 @@ index 5abaabd..5ea8716 100644
    const [urls,setUrls]=useState<string[]>([]);
    const encoded=JSON.stringify(assets);
    useEffect(()=>{
-@@ -21,22 +24,23 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
+@@ -21,22 +24,56 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
      return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
    },[pluginId,encoded]);return urls;
  }
 -export default function MediaCards({ pluginId, items, open, landscape=false }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean}) {
++// Keyed by URL so an old request cannot retry after the source changes.
++function RecoverableCover({src,className}:{src:string;className?:string}) {
++  const ref=useRef<HTMLImageElement>(null);
++  useLayoutEffect(()=>{
++    const img=ref.current!;
++    let timer:number|undefined, scheduled=false;
++    function clear(){
++      window.clearTimeout(timer);
++      window.removeEventListener("online",retry);
++    }
++    function retry(){
++      clear();
++      if(img.isConnected && !img.naturalWidth) img.src=src;
++    }
++    function failed(){
++      window.addEventListener("online",retry);
++      if(!scheduled){
++        scheduled=true;
++        timer=window.setTimeout(retry,4000);
++      }
++    }
++    img.addEventListener("error",failed);
++    img.addEventListener("load",clear);
++    if(img.complete && !img.naturalWidth) failed();
++    return ()=>{
++      clear();
++      img.removeEventListener("error",failed);
++      img.removeEventListener("load",clear);
++    };
++  },[src]);
++  return <img ref={ref} src={src} alt="" loading="lazy" className={className}/>;
++}
++
 +export default function MediaCards({ pluginId, items:input, open, landscape=false, filter=false,onLimit }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean;filter?:boolean;onLimit?:(limit:boolean)=>void}) {
 +  const {filtered:items,bar}=useFiltered(input,usePlus().options.filter!==false&&filter,onLimit);
    const watchStatus = useWorkWatchStatus();
@@ -757,7 +875,7 @@ index 5abaabd..5ea8716 100644
      const cover=(landscape?item.backdrop||item.cover:item.cover)?urls[n++]:undefined;
 -    return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster">{cover?<img src={cover} alt="" loading="lazy"/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
 -  })}</div>;
-+    return <button className="hpp-media-card" key={item.id} onClick={()=>open(item)}><div className="hpp-poster"><Action id={pluginId} item={item}/>{cover?<img src={cover} alt="" loading="lazy" onError={ev=>{const img=ev.currentTarget;if(img.dataset.retry!==img.src){img.dataset.retry=img.src;img.src=img.src}}}/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong>{item.title}</strong><p><Stamp item={item}/>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
++    return <button className="hpp-media-card" key={item.id} onClick={()=>open(item)}><div className="hpp-poster"><Action id={pluginId} item={item}/>{cover?<RecoverableCover key={cover} src={cover}/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong>{item.title}</strong><p><Stamp item={item}/>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
 +  })}</div></>;
  }
  
@@ -767,11 +885,11 @@ index 5abaabd..5ea8716 100644
      <button onClick={onOpen} className="legacy-row-card w-[104px] shrink-0 text-left snap-start pressable group">
        <div className="relative w-full rounded-(--r-sm) overflow-hidden bg-s1 elev-1" style={{ paddingTop: "133%" }}>
 -        {cover ? <img src={cover} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
-+        {pluginId&&<Action id={pluginId} item={v}/>}{cover ? <img src={cover} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
++        {pluginId&&<Action id={pluginId} item={v}/>}{cover ? <RecoverableCover key={cover} src={cover} className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
          <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/75 to-transparent" />
          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold brand-grad">
            {v.badge || (v.status === "finished" ? "完结" : v.episodeCount ? `${v.episodeCount}集` : v.type || "")}
-@@ -56,6 +60,6 @@ export function MediaRow({ pluginId, items, open }: { pluginId: string; items: M
+@@ -56,6 +93,6 @@ export function MediaRow({ pluginId, items, open }: { pluginId: string; items: M
    const watchStatus = useWorkWatchStatus();
    useObserveWatchCounts(items.map(item => ({ pluginId, item })));
    let index = 0;
@@ -780,7 +898,7 @@ index 5abaabd..5ea8716 100644
      cover={item.cover ? urls[index++] : undefined} onOpen={() => open(item)}/>)}</>;
  }
 diff --git a/src/plugins/PluginMediaDetail.tsx b/src/plugins/PluginMediaDetail.tsx
-index 8fa43a7..030e563 100644
+index 8fa43a7..fd5445e 100644
 --- a/src/plugins/PluginMediaDetail.tsx
 +++ b/src/plugins/PluginMediaDetail.tsx
 @@ -2,7 +2,7 @@ import { WatchBadge, watchLabel, useObserveWatchCounts, useWorkWatchStatus } fro
@@ -814,15 +932,95 @@ index 8fa43a7..030e563 100644
    const [detailRound, setDetailRound] = useState(0);
    const [needsDetail, setNeedsDetail] = useState(!entryEpisodeId || !homePreview);
    const [episodePage, setEpisodePage] = useState(0);
-@@ -250,6 +253,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
-       if (n !== sequence.current) return; setEpisode(current.current?.ep || ep); setError(pluginError(e));
+@@ -83,6 +86,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+   const [choices, setChoices] = useState<PreparedMedia["choices"] | null>(null);
+   const [switching, setSwitching] = useState(false), startedFromSource = useRef(false);
+   const selection = useRef(initialPlaybackSelection(plugin.meta.id));
++  // A failed request may target another episode than the last successful session.
++  const pendingRetry = useRef<{
++    ep: Episode; playlistId?: string; chosen: PlaybackSelection;
++    reason: "retry" | "switch" | "refresh"; proposedPosition?: number;
++  } | null>(null);
++  const [playbackError,setPlaybackError] = useState("");
+   const attempted = useRef(new Set<string>());
+   const sequence = useRef(0), position = useRef(0), refreshed = useRef(false), current = useRef<{ ep: Episode; playlistId?: string } | null>(null);
+   const detailRef = useRef<MediaItem | null>(detail || entryItem || null), latestHost = useRef(host); detailRef.current = detail || entryItem || null; latestHost.current = host;
+@@ -190,17 +199,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       setBusy(false);
+       if (!canPlay) { if (session.current) releaseMedia(session.current.sessionId); session.current = null; setMedia(null); }
+       void saveRef.current().catch(e => setError(pluginError(e)));
+-    } else if (current.current && playbackRequested && (failedWhileHidden.current || !session.current || (session.current.playback.expiresAt && session.current.playback.expiresAt <= Date.now() + 5000))) {
++    } else if (!pendingRetry.current && current.current && playbackRequested && (failedWhileHidden.current || !session.current || (session.current.playback.expiresAt && session.current.playback.expiresAt <= Date.now() + 5000))) {
+       autoStarted.current = true;
+       failedWhileHidden.current = false;
+       void play(current.current.ep, 'refresh', current.current.playlistId);
+     }
+   }, [active, canPlay]);
+-  const play = async (ep: Episode, reason: "play" | "refresh" | "switch" | "fallback" = "play", listId: string | undefined = playlist || undefined, chosen = selection.current, proposedPosition?: number) => {
++  const play = async (ep: Episode, reason: "play" | "retry" | "refresh" | "switch" | "fallback" = "play", listId: string | undefined = playlist || undefined, chosen = selection.current, proposedPosition?: number) => {
+     if (!viewActive.current || !canPlay) return;
+     const n = ++sequence.current;
+     const started = performance.now();
+-    setBusy(true); setError(""); setChoices(null); transitioning.current = reason !== 'refresh';
++    const starting = reason === "play" || reason === "retry";
++    setBusy(true); setError(""); setPlaybackError(""); setChoices(null); transitioning.current = reason !== 'refresh';
+     if (reason !== 'refresh') { playing.current = false; progress.pause(); }
+     if (reason !== "refresh") { void save().catch(() => {}); request.cancelAll(); }
+     if (n !== sequence.current) return;
+@@ -212,7 +222,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+         chosen = { ...chosen, streamIndex: 0, resolverStreamIndex: 0 };
+       }
+       if (reason === "switch") refreshed.current = false;
+-      if (reason === "play" || reason === "switch") attempted.current.clear();
++      if (starting || reason === "switch") attempted.current.clear();
+       selection.current = chosen;
+       const { serverId, ...options } = chosen;
+       const prepared = async () => {
+@@ -226,13 +236,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       };
+       const [preparedResult, savedResult] = await Promise.allSettled([
+         prepared(),
+-        reason === 'play' ? savedProgress(listId, ep.id) : Promise.resolve(null),
++        starting ? savedProgress(listId, ep.id) : Promise.resolve(null),
+       ]);
+       if (preparedResult.status === 'rejected') throw preparedResult.reason;
+       const r = preparedResult.value;
+       if (savedResult.status === 'rejected') { releaseMedia(r.sessionId); throw savedResult.reason; }
+       if (n !== sequence.current) { if (r.sessionId !== previousSession?.sessionId) releaseMedia(r.sessionId); return; }
+-      if (reason === 'play') {
++      pendingRetry.current = null;
++      if (starting) {
+         position.current = savedResult.value?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
+         viewing.current = { started: false, initial: position.current };
+         lastSave.current = 0;
+@@ -247,13 +258,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       playbackTiming(r.sessionId, 'prepared', started);
+       return r.choices.resolverRoute;
+     } catch (e) {
+-      if (n !== sequence.current) return; setEpisode(current.current?.ep || ep); setError(pluginError(e));
++      if (n !== sequence.current) return;
++      pendingRetry.current = { ep, playlistId: listId, chosen, proposedPosition,
++        reason: starting ? "retry" : reason === "refresh" ? "refresh" : "switch" };
++      setEpisode(ep);
++      setPlaybackError(pluginError(e));
++      setError(pluginError(e));
++      if (starting) {
++        // The previous episode's progress was queued before this request.
++        if (session.current) releaseMedia(session.current.sessionId);
++        session.current = null; current.current = null; setMedia(null);
++        position.current = 0; viewing.current = { started: false, initial: 0 };
++      }
        const available = (e as { playbackChoices?: PreparedMedia["choices"] })?.playbackChoices;
        if (available) setChoices(available);
 +      else if (reason === "refresh" && previousSession) setChoices(previousSession.choices);
        if (available?.external) {
          if (session.current) releaseMedia(session.current.sessionId);
          session.current = null; setMedia(null); setEpisode(ep);
-@@ -291,7 +295,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+-        current.current = { ep, playlistId: listId };
+       }
+     } finally { if (n === sequence.current) { transitioning.current = false; setBusy(false); } }
+   };
+@@ -291,7 +313,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        const resume = entry?.lastProgress;
        let list = (resume && resumeList(detail, resume)) || detail.playlists[0];
        if (!list) { setError("暂无可播放分集"); return; }
@@ -831,7 +1029,62 @@ index 8fa43a7..030e563 100644
        const cursors = new Set<string>();
        while ((!list.episodes.length || (wanted && !list.episodes.some(e => e.id === wanted))) && list.next && !cursors.has(list.next) && plugin.methods.includes("media.listEpisodes")) {
          cursors.add(list.next);
-@@ -434,10 +438,17 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -311,10 +333,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+     return()=>{live=false;};
+   }, [!!detail, start, active, canPlay, playbackRequested]);
+   const selectPlayback = (update: Partial<PlaybackSelection>) => {
++    const target = pendingRetry.current;
++    if (target) {
++      void play(target.ep, target.reason === "retry" ? "retry" : "switch", target.playlistId, { ...target.chosen, ...update }, target.proposedPosition);
++      return;
++    }
+     const c = current.current; if (c) void play(c.ep, "switch", c.playlistId, { ...selection.current, ...update });
+   };
+   const failed = () => {
+-    if (busy) return;
++    if (busy || pendingRetry.current) return;
+     if (!active) { failedWhileHidden.current = true; return; }
+     const c = current.current; if (!c) return;
+     if (!refreshed.current) { refreshed.current = true; void play(c.ep, "refresh", c.playlistId); }
+@@ -328,7 +355,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       }
+       const next = host.prefs.playbackFallback && alternatives.find(s => !attempted.current.has(key(s)));
+       if (next) { attempted.current.add(key(next)); void play(c.ep, "fallback", c.playlistId, next); }
+-      else setError("播放失败，已尝试可用播放流，可手动切换线路或重试。");
++      else {
++        const message = "播放失败，已尝试可用播放流，可手动切换线路或重试。";
++        setError(message); setPlaybackError(message);
++      }
+     }
+   };
+   const currentList = detail?.playlists.find(p => p.id === playlist);
+@@ -390,7 +420,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+     } catch (e) { if ((e as { code?: string }).code !== 'CANCELLED') setError(pluginError(e)); }
+     finally { advancing.current = false; setBusy(false); }
+   };
+-  const refresh = () => { const c=current.current; if(c){refreshed.current=false;attempted.current.clear();void play(c.ep,"refresh",c.playlistId);} };
++  const refresh = () => {
++    if (busy || !active) return;
++    refreshed.current=false; attempted.current.clear();
++    const target=pendingRetry.current, c=current.current;
++    if (target) void play(target.ep,target.reason,target.playlistId,target.chosen,target.proposedPosition);
++    else if (c) void play(c.ep,"refresh",c.playlistId);
++    else { autoStarted.current=false; setError(""); setDetailRound(v=>v+1); }
++  };
+   const beginEpisode = (ep: Episode) => {
+     setPlayIntent(v=>v+1);
+     setFullPlayback(true); setDetailOpen(false); autoStarted.current = true;
+@@ -399,6 +436,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+   };
+   const beginPlayback = () => {
+     setPlayIntent(v=>v+1);
++    if (pendingRetry.current && pendingRetry.current.playlistId === (playlist || undefined)) {
++      setFullPlayback(true); setDetailOpen(false); refresh(); return;
++    }
+     if (current.current && current.current.playlistId !== (playlist || undefined)) {
+       const first = currentList?.episodes.find(ep=>!ep.locked);
+       if (first) beginEpisode(first);
+@@ -434,10 +474,21 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      {resume&&<button disabled={busy} onClick={()=>{const list=resumeList(detail,resume),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
      {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
    const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
@@ -840,16 +1093,21 @@ index 8fa43a7..030e563 100644
 +    const t=setTimeout(()=>finish(queued,true),2200)
 +    return()=>clearTimeout(t)
 +  },[queued,error,busy,media])
-+  const originalPageUrl = active && !busy ? choices?.originalPageUrl : undefined;
++  const page = active && !busy ? choices?.originalPageUrl : undefined;
++  const target = page && URL.canParse(page) ? new URL(page) : null;
++  const originalPageUrl = target?.protocol === "https:" && !target.username && !target.password
++    && !target.search && !target.hash ? target.href : undefined;
    return <div className={`legacy-media-page ${fullPlayback ? "hg-watching" : homePreview ? "hg-discovering" : "hg-detail-entry"}`}>
      {active && !busy && choices?.external && <div className="absolute inset-x-4 top-4 z-50"><ExternalPlayback key={choices.external.url} target={choices.external}/></div>}
      {playbackRequested &&
-     <PluginPlayer {...presentation} playIntent={playIntent} mode={fullPlayback ? "full" : "preview"} onOpenDetail={openDetail} media={canPlay?media:null} preparing={busy && (transitioning.current || !media)} active={active && !detailOpen && !transitioning.current} position={position.current} error={error} onRetry={refresh}
+-    <PluginPlayer {...presentation} playIntent={playIntent} mode={fullPlayback ? "full" : "preview"} onOpenDetail={openDetail} media={canPlay?media:null} preparing={busy && (transitioning.current || !media)} active={active && !detailOpen && !transitioning.current} position={position.current} error={error} onRetry={refresh}
++    <PluginPlayer {...presentation} playIntent={playIntent} mode={fullPlayback ? "full" : "preview"} onOpenDetail={openDetail} media={canPlay?media:null} preparing={busy && (transitioning.current || !media)} active={active && !detailOpen && !transitioning.current} position={position.current} error={playbackError || (!media ? error : "")} onRetry={refresh}
++      originalPageHost={originalPageUrl ? target?.host : undefined}
 +      onOpenOriginalPage={originalPageUrl ? () => openPluginLink(originalPageUrl) : undefined}
        previousPreview={fullPlayback ? previousEpisode ? {title:previousEpisode.label || '上一集',poster} : undefined : presentation.previousPreview}
        nextPreview={fullPlayback ? nextEpisode ? {title:nextEpisode.label || '下一集',poster} : undefined : presentation.nextPreview}
        onPanelChange={panel=>{if(panel==='detail'||panel==='episodes')setNeedsDetail(true);}}
-@@ -470,7 +481,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -470,7 +521,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
        onPlaying={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;playing.current=true;viewing.current.started=true;progress.playing();prepareNext();}}
        onStopped={()=>{playing.current=false;prefetch.stopWarm();if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;progress.pause();void save().catch(e=>setError(pluginError(e)));}}
@@ -966,11 +1224,11 @@ index 0000000..2628fe0
 +}
 diff --git a/src/plus/Manager.tsx b/src/plus/Manager.tsx
 new file mode 100644
-index 0000000..5dca26f
+index 0000000..39c5139
 --- /dev/null
 +++ b/src/plus/Manager.tsx
 @@ -0,0 +1,88 @@
-+import {version as baseline} from '../../src-tauri/tauri.conf.json'
++import {version as baseline} from '../../package.json'
 +import {useEffect,useState} from 'react'
 +import {invoke} from '@tauri-apps/api/core'
 +import {number,hostVersion,parse,install,rollback,remove,type Mod} from './mods'
@@ -1351,11 +1609,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..41e4302
+index 0000000..b58788d
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.3.3'
++export const hostVersion='0.3.4'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -1748,16 +2006,83 @@ index 0000000..fe20568
 +assert.throws(()=>read({...widget,permissions:['network']}))
 +assert.throws(()=>read({...widget,api:1}))
 +assert.throws(()=>read({...widget,name:'示'.repeat(12000)}),/过大/)
+diff --git a/tests/plus/playback.mjs b/tests/plus/playback.mjs
+new file mode 100644
+index 0000000..a046d45
+--- /dev/null
++++ b/tests/plus/playback.mjs
+@@ -0,0 +1,58 @@
++import {chromium} from 'playwright-core'
++import {build} from 'esbuild'
++import assert from 'node:assert/strict'
++
++// Exercise the real detail component. No plugin, media or network access required.
++const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
++ import {createRoot} from 'react-dom/client'
++ import Detail from './src/plugins/PluginMediaDetail'
++ const plugin={meta:{id:'mock'},enabled:true,status:'ready',methods:[]}
++ window.requests=[]
++ createRoot(document.querySelector('#root')).render(<Detail plugin={plugin} mediaId="demo"
++  start={{playlistId:'list',episodeId:'a',positionSec:17}}/>)
++`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},write:false,bundle:true,plugins:[{name:'mock',setup(b){
++ b.onResolve({filter:/^\./},args=>args.importer.endsWith('PluginMediaDetail.tsx')?{path:'deps',namespace:'mock'}:undefined)
++ b.onLoad({filter:/.*/,namespace:'mock'},()=>({loader:'tsx',contents:`
++ const noop=()=>{}, detail={id:'demo',playlists:[{id:'list',episodes:[{id:'a',index:1},{id:'b',index:2}]}]}
++ const host={prefs:{},library:[],plugins:[],watchMetadata:{}}
++ export const useHost=()=>host,libraryKey=String,usePlus=()=>({}),finish=noop,useAssetUrls=()=>[],
++  useStore=()=>({setWatching:noop}),registerBackHandler=noop,isMobile=false,setMobileOrientation=noop,
++  WatchBadge=()=>null,watchLabel=String,useObserveWatchCounts=noop,useWorkWatchStatus=()=>noop,
++  buildCatalogue=noop,episodeIdentity=String,progressByEpisode=()=>new Map(),observedPlaybackStatus=noop,
++  pluginCommand=noop,releaseMedia=noop,openPluginLink=noop,pluginError=e=>e.message,
++  onPluginAuthSuccess=()=>noop,onPluginAuthFailure=()=>noop,playbackTiming=noop,
++  initialPlaybackSelection=()=>({}),rememberPlaybackSelection=(_,s)=>s,
++  pluginProgressReporter=()=>({pause:noop,select:noop}),peekMetadata=()=>detail,storeMetadata=noop,Notice=noop
++ export class NextEpisode{clear(){} take(){} stopWarm(){}}
++ export function usePluginRequests(){
++  return Object.assign(async(method,p)=>{
++   if(method==='library.progress.get')return null
++   window.requests.push([method,p.args?.playlistId,p.args?.episodeId])
++   const choices={source:{streams:[]},originalPageUrl:'https://example.org/item'}
++   if(!window.ready)throw Object.assign(Error('offline'),{playbackChoices:choices})
++   return {choices,sessionId:p.args.episodeId,playback:{}}
++  },{read:async()=>detail,cancelAll:noop})
++ }
++ export default function Player(props){window.player=props;return null}
++ `}))
++}}]})
++const browser=await chromium.launch({channel:'msedge',headless:true})
++try{
++ const page=await browser.newPage()
++ page.on('pageerror',e=>console.error(e.message))
++ await page.setContent('<div id="root"></div>')
++ await page.addScriptTag({content:outputFiles[0].text})
++ const wait=fn=>page.waitForFunction(fn,null,{timeout:3000})
++ await wait(()=>window.player?.error==='offline')
++ await page.evaluate(()=>{window.ready=true;window.player.onRetry()})
++ await wait(()=>window.player.media?.sessionId==='a')
++ assert.equal(await page.evaluate(()=>window.player.position),17)
++ await page.evaluate(()=>{window.ready=false;window.player.onNextEpisode()})
++ await wait(()=>window.player.error==='offline')
++ assert.equal(await page.evaluate(()=>window.player.media),null)
++ assert.equal(await page.evaluate(()=>window.player.originalPageHost),'example.org')
++ await page.evaluate(()=>{window.ready=true;window.player.onRetry()})
++ await wait(()=>window.player.media?.sessionId==='b')
++ assert.deepEqual(await page.evaluate(()=>window.requests),['a','a','b','b'].map(id=>['media.prepare','list',id]))
++ console.log('First play retry, resume position, failed episode change, target domain and retry passed')
++}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..f193d90
+index 0000000..5421d16
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,55 @@
 +import assert from 'node:assert/strict'
 +import {readFileSync} from 'node:fs'
 +import {Pool,scope,advance,present,validate,scaleFor} from '../../src/plus/core.ts'
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
++import {hostVersion} from '../../src/plus/mods.ts'
++assert.equal(cfg.version,hostVersion)
++assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')
 +assert.equal(scope('a',{a:'adult'},false),'hidden')
@@ -1808,10 +2133,10 @@ index 0000000..f193d90
 +assert.equal(scaleFor(1920,1080,90),1080/1920)
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..2d71732
+index 0000000..463488c
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,230 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -1839,7 +2164,7 @@ index 0000000..2d71732
 + if(window.failCovers){window.failedCoverCalls=(window.failedCoverCalls||0)+1;throw Error('simulated unavailable network')}
 + const id=window.batches.push(params.assets.length)
 + await new Promise(r=>setTimeout(r,30))
-+ return {sessionId:id,urls:params.assets.map(k=>'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="2" height="2"%3E%3C/svg%3E%23'+k)}}
++ return {sessionId:id,urls:params.assets.map(k=>window.httpCovers?'http://localhost/cover/'+k:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="2" height="2"%3E%3C/svg%3E%23'+k)}}
 + export const releaseMedia=x=>window.freed.push(x)
 + `}))
 +}}]})
@@ -2008,6 +2333,37 @@ index 0000000..2d71732
 + await recovery.waitForFunction(()=>document.querySelectorAll('.hpp-cards img').length===40)
 + console.log('Cover network recovery passed without reloading or replacing cards')
 +}finally{await recovery.close()}
++const images=await browser.newPage()
++try{
++ const hits=new Map()
++ let online=false
++ images.on('pageerror',e=>errors.push(e.message))
++ await images.route('**/*',route=>{
++  const path=new URL(route.request().url()).pathname
++  if(!path.startsWith('/cover/'))return route.fulfill({contentType:'text/html',body:'<div id="root"></div>'})
++  const n=(hits.get(path)||0)+1
++  hits.set(path,n)
++  if((path==='/cover/img0'&&!online)||(path==='/cover/img1'&&n===1))
++   return route.fulfill({status:503,body:''})
++  return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3"/>'})
++ })
++ await images.goto('http://localhost/')
++ await images.evaluate(()=>{window.httpCovers=true})
++ await images.addScriptTag({content:outputFiles.find(x=>x.path.endsWith('.js')).text})
++ await images.waitForFunction(()=>document.querySelectorAll('.hpp-cards img')[2]?.naturalWidth===3)
++ await images.evaluate(()=>{window.ok=document.querySelectorAll('.hpp-cards img')[2]})
++ await images.waitForFunction(()=>document.querySelectorAll('.hpp-cards img')[1]?.naturalWidth===3,null,{timeout:7000})
++ await images.waitForFunction(()=>document.querySelector('.hpp-cards img').complete)
++ assert.equal(hits.get('/cover/img0'),2)
++ online=true
++ await images.evaluate(()=>window.dispatchEvent(new Event('online')))
++ await images.waitForFunction(()=>document.querySelector('.hpp-cards img').naturalWidth===3,null,{timeout:2500})
++ assert.equal(hits.get('/cover/img0'),3)
++ assert.equal(hits.get('/cover/img1'),2)
++ assert.equal(hits.get('/cover/img2'),1)
++ assert.ok(await images.evaluate(()=>document.querySelectorAll('.hpp-cards img')[2]===window.ok))
++ console.log('HTTP 503 cover retry and online recovery passed; healthy cover unchanged')
++}finally{await images.close()}
 +assert.deepEqual(errors,[])
 +console.log('Q, 20 entries, zone isolation, session cleanup, rotation and reset passed')
 +}finally{await browser.close()}

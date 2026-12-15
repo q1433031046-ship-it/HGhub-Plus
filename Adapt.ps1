@@ -44,7 +44,8 @@ Push-Location -LiteralPath $BuildDir
 try{
  $cfg=Get-Content src-tauri/tauri.conf.json -Raw|ConvertFrom-Json
  if($cfg.identifier -cne 'com.hghub.player' -or "v$($cfg.version)" -cne $Tag -or $cfg.productName -cne 'HGhub'){throw 'Unexpected identity or version'}
- $patch=(Get-Content -Raw -LiteralPath "$PSScriptRoot/plus.patch").Replace('   "version": "0.0.11",','   "version": "'+$cfg.version+'",')
+ if((Get-Content package.json -Raw|ConvertFrom-Json).version -cne $cfg.version){throw 'Upstream version mismatch'}
+ $patch=(Get-Content -Raw -LiteralPath "$PSScriptRoot/plus.patch").Replace('-  "version": "0.0.11",','-  "version": "'+$cfg.version+'",')
  $inputPatch=Join-Path $BuildDir 'candidate.patch'
  [IO.File]::WriteAllText($inputPatch,$patch)
  git apply --check --whitespace=error $inputPatch
@@ -63,14 +64,20 @@ try{
   $env:CARGO_TARGET_DIR=Join-Path $BuildDir 'src-tauri/target'
   pnpm install --frozen-lockfile
   RequireSuccess 'install'
+  node scripts/test-app-updates.mjs
+  RequireSuccess 'release checks'
   node tests/plus/smoke.mjs
   RequireSuccess 'UI'
+  node tests/plus/playback.mjs
+  RequireSuccess 'playback retry'
   pnpm app:build --no-bundle
   RequireSuccess 'host build'
   cargo test --locked --release --manifest-path src-tauri/Cargo.toml
   RequireSuccess 'native tests'
   $binary=Join-Path $BuildDir 'src-tauri/target/release/huangguo-client.exe'
-  $receipt=[ordered]@{tag=$Tag;commit=$Commit;sha256=(Get-FileHash $binary).Hash;verifiedTests=$true}
+  $plusVersion=(Get-Content src-tauri/tauri.conf.json -Raw|ConvertFrom-Json).version
+  if((Get-Item $binary).VersionInfo.ProductVersion -cne $plusVersion){throw 'Binary version mismatch'}
+  $receipt=[ordered]@{version=$plusVersion;tag=$Tag;commit=$Commit;sha256=(Get-FileHash $binary).Hash;verifiedTests=$true}
   $receipt|ConvertTo-Json|Set-Content -LiteralPath "$BuildDir/verified.json"
   $receipt
  }finally{$env:CARGO_TARGET_DIR=$priorTarget}

@@ -1,6 +1,8 @@
-# HGhub Plus 0.3.3
+# HGhub Plus 0.3.4
 
 [Changelog](CHANGELOG.md)
+
+Check for Plus releases manually in Settings → About. The upstream version is shown separately.
 
 Unofficial Windows x64 companion build for HGhub 0.0.11. No content providers, subscription lists or user profiles are bundled. This distribution includes a source patch against the pinned upstream revision. See [NOTICE](NOTICE.md), [license](LICENSE), [disclaimer](DISCLAIMER.md) and [mod format](MODS.md).
 

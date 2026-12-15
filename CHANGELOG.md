@@ -1,5 +1,17 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.3.4 · Windows x64
+
+- 修复首播失败时点击「重新加载」无反应的问题。换集失败后，重试会请求刚选的分集，并保留该次播放选择。
+- 封面图片加载失败后，等 4 秒补试一次。网络恢复时只重试仍失败的封面，已显示的图片保持原位。
+- 「打开原网页」按钮标出目标域名。请在打开前核对域名，第三方网站的内容和后续跳转由网站控制。
+- 侧栏、模组中心、设置与 Windows 产品版本统一为 Plus 0.3.4。上游基线仍为 HGhub 0.0.11。手动检查更新改查本项目的正式版。
+
+### English
+
+- Retry the intended episode after startup or episode selection fails. Retry broken covers on a timer and when the network returns, without replacing healthy images.
+- Show the destination host before opening the original page. Align Plus version labels and check this repository for releases. Upstream remains HGhub 0.0.11.
+
 ## 0.3.3 · Windows x64
 
 - 播放失败时，如果片源提供可直接打开的 HTTPS 原网页，会显示「打开原网页」。点击后才用默认浏览器打开当前视频原页。
