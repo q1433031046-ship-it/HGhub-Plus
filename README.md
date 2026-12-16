@@ -1,20 +1,22 @@
-# HGhub Plus
+# HGhub Plus v0.3.5
+
+**[直接下载 Windows 64 位便携版 · v0.3.5（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.5/HGhub-Plus-0.3.5-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.3.5) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+
+只需下载 `HGhub-Plus-0.3.5-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
 
-- **按 Q 加入待看**：鼠标停在封面上按 Q，再按一次移出。不同来源的条目可以放进同一个待看队列。
+- **按 Q 加入待看**：鼠标停在封面上按 Q，再按一次移出。跨来源排队时，队列会显示每条视频的片源名称。
 - **调画面不用翻菜单**：播放时按 R 旋转、Alt＋滚轮缩放、0 复位。
 - **播放失败时可以回原网页**：来源提供可用的原网页时，核对目标域名，再用默认浏览器打开。原站可能要求登录或限制播放。
 
 ## 下载与快速上手
 
-**[下载 Windows 64 位版](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/latest)** · [更新日志](CHANGELOG.md) · [English](README.en.md)
-
-1. 在发布页的 **Assets** 中下载文件名包含 `Windows-x64` 的 ZIP，不要选 GitHub 自动生成的 Source code。
-2. 完整解压到新文件夹，再打开 `HGhub Plus.exe`。需要 WebView2，程序未签名；不附片源、账号或订阅。
-3. **已在用 HGhub？** 在运行前先退出原版和旧 Plus，并备份资料。两者共用本机资料，不能同时运行。
+1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
+2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.3.5** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 
@@ -56,7 +58,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 ## 使用须知
 
 1. 退出官方客户端和所有 Plus 窗口。首次使用前自行备份 HGhub 资料。只验证了 0.0.11 基线，其他版本先确认兼容性。
-2. 完整解压 Windows 64 位 ZIP到独立目录，启动 HGhub Plus.exe。需要 Windows x64 和 WebView2 Runtime。程序未签名，可选择自行构建。请核对下载来源和 SHA-256。
+2. 完整解压 Windows 64 位 ZIP 到独立目录，启动 HGhub Plus.exe。需要 Windows x64 和 WebView2 Runtime。程序未签名，可选择自行构建。请核对下载来源和 SHA-256。
 3. 首页只显示入口。进入分类浏览已有来源。空资料库不会显示内容。鼠标停在封面上，按 Q 或点 ＋ 加入待看；再按 Q 或点 ✓ 移出。正在播放的条目不可移出。输入文字时先点列表空白处退出输入框。播放时 R 旋转、0 复位、Alt 加滚轮缩放。发布日期取决于元数据。
 4. 左侧「模组中心」可停用、导出、升级、回退上一版或移除单项。安装本地 .hgmod 时先核对权限和参数。支持选择文件，也可将包放入程序旁的 Mods 目录后打开模组中心预览。确认安装后立即生效。安全模式暂停可选增强。
 5. 退出增强版后可直接使用原版。移除解压后的程序只需移除其独立目录及快捷方式。保留共用资料目录，删除它将影响原版。

@@ -1,5 +1,15 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.3.5 · Windows x64
+
+- 待看队列显示片源名称。名称为空或插件已移除时显示原编号，方便识别已有条目。队列顺序、播放进度和数据格式保持不变。
+- 项目首页提供带版本号的 Windows 便携版直链，并区分增强版、上游兼容版本和开发者源码包。
+
+### English
+
+- Show source names in the queue, falling back to IDs when unavailable. Queue data, playback and ordering are unchanged.
+- Add a versioned Windows ZIP link and clarify which files are for developers.
+
 ## 0.3.4 · Windows x64
 
 - 修复首播失败时点击「重新加载」无反应的问题。换集失败后，重试会请求刚选的分集，并保留该次播放选择。

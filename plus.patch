@@ -388,7 +388,7 @@ index 0000000..5c498f5
 +    versions
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..f7d8774 100644
+index 5b5d679..9555ca7 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -397,7 +397,7 @@ index 5b5d679..f7d8774 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.3.4",
++  "version": "0.3.5",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -1318,10 +1318,10 @@ index 0000000..39c5139
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..dce5cdf
+index 0000000..9a5072a
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,104 @@
 +import {Slot} from './Widgets'
 +import {useEffect,useState} from 'react'
 +import {useStore} from '../store'
@@ -1388,7 +1388,8 @@ index 0000000..dce5cdf
 + {plugins.filter(p=>p.meta.kind!=='resolver').map(p=><label key={p.meta.id}>{p.meta.name}<select value={groups[p.meta.id]||''} onChange={e=>group(p.meta.id,e.target.value as Zone)}><option value="">隐藏</option>{Object.entries(labels).map(([z,n])=><option key={z} value={z}>{n}</option>)}</select></label>)}</>}</>
 +}
 +function Queue(){
-+ const {data:d,active}=usePlus(),{library}=useHost(),[name,N]=useState(''),[clear,C]=useState(false)
++ const {data:d,active}=usePlus(),{library,plugins}=useHost(),[name,N]=useState(''),[clear,C]=useState(false)
++ const names=new Map(plugins.map(p=>[p.meta.id,p.meta.name?.trim()]))
 + const items=rows()
 + return <><Slot kind="counter">{m=><div className="pm-meter">{m.name} · {items.length} / {m.value}<progress max={m.value} value={items.length}/></div>}</Slot><div className="p-line"><select disabled={!!active} value={d.index} onChange={e=>{save({index:+e.target.value});C(false)}}>{d.lists.map((l,i)=><option key={i} value={i}>{l.name} · {l.rows.length}</option>)}</select>
 + <input disabled={!!active} placeholder="新列表名称" value={name} maxLength={30} onChange={e=>N(e.target.value)}/><button disabled={!!active||!name.trim()} onClick={()=>{save({lists:[...d.lists,{name:name.trim(),rows:[]}],index:d.lists.length});N('');C(false)}}>新建</button></div>
@@ -1397,7 +1398,7 @@ index 0000000..dce5cdf
 + {items.map((v,i)=>{
 + const sec=library.find(l=>l.pluginId===v.pluginId&&l.mediaId===v.mediaId)?.lastProgress?.positionSec
 + return <div key={v.id} className="p-item" draggable onDragStart={e=>e.dataTransfer.setData('text/plain',v.id)} onDragOver={e=>e.preventDefault()} onDrop={e=>{const src=items.findIndex(r=>r.id===e.dataTransfer.getData('text/plain'));if(src<0)return;const out=items.slice();out.splice(i,0,out.splice(src,1)[0]);replaceRows(out)}}>
-+ <button aria-pressed={active?.id===v.id} onClick={()=>play(v)}>{active?.id===v.id?'▶':i+1}　{v.title}<small>{v.pluginId} {sec?Math.floor(sec/60)+'分'+Math.floor(sec%60)+'秒':''}</small></button><button disabled={active?.id===v.id} onClick={()=>replaceRows(items.filter(r=>r!==v))}>移除</button></div>
++ <button aria-pressed={active?.id===v.id} onClick={()=>play(v)}>{active?.id===v.id?'▶':i+1}　{v.title}<small>{names.get(v.pluginId)||v.pluginId} {sec?Math.floor(sec/60)+'分'+Math.floor(sec%60)+'秒':''}</small></button><button disabled={active?.id===v.id} onClick={()=>replaceRows(items.filter(r=>r!==v))}>移除</button></div>
 + })}</>
 +}
 +export function Panel(){
@@ -1609,11 +1610,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..b58788d
+index 0000000..744e63c
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.3.4'
++export const hostVersion='0.3.5'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -2133,10 +2134,10 @@ index 0000000..5421d16
 +assert.equal(scaleFor(1920,1080,90),1080/1920)
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..463488c
+index 0000000..60a64da
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,241 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -2157,7 +2158,8 @@ index 0000000..463488c
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},outdir:'unused',write:false,bundle:true,plugins:[{name:'mock',setup(b){
 + b.onResolve({filter:/^\..*\/(HostContext|client|store)$/},args=>({path:args.path,namespace:'mock'}))
 + b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:`
-+ const host={library:[],sourceTags:[],plugins:[],sources:[],watchMetadata:{},observeWatchMetadata(){}}
++ const host=window.testHost??{library:[],sourceTags:[],plugins:[],sources:[],watchMetadata:{},observeWatchMetadata(){}}
++ window.testHost=host
 + export const libraryKey=JSON.stringify,useHost=()=>host,useStore=()=>({stack:[],push(){},replace(){}})
 + window.batches=[];window.freed=[]
 + export async function pluginCommand(_,params){
@@ -2196,6 +2198,16 @@ index 0000000..463488c
 +await page.locator('.hpp-media-card').first().hover({timeout:3000})
 +await page.keyboard.press('q')
 +assert.equal(await page.evaluate(()=>q.rows().length),1,'Q with queue open')
++const label=page.locator('.p-item small').first()
++const initialRows=await page.evaluate(()=>JSON.stringify(q.rows()))
++assert.equal((await label.innerText()).trim(),'demo')
++for(const [name,expected] of [['  示例频道  ','示例频道'],['新名称','新名称'],['   ','demo']]){
++ await page.evaluate(name=>{testHost.plugins=[{meta:{id:'demo',name}}];window.render(400)},name)
++ await page.waitForFunction(v=>document.querySelector('.p-item small')?.textContent.trim()===v,expected,{timeout:4000})
++}
++await page.evaluate(()=>{testHost.plugins=[];window.render(400)})
++assert.equal(await page.evaluate(()=>JSON.stringify(q.rows())),initialRows)
++console.log('Queue label, rename, missing/empty fallback and unchanged data passed')
 +await page.keyboard.press('q')
 +assert.equal(await page.evaluate(()=>q.rows().length),0,'Q again removes the entry')
 +await page.getByTitle('加入待看 (Q)',{exact:true}).first().click()

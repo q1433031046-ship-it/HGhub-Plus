@@ -1,4 +1,8 @@
-# HGhub Plus 0.3.4
+# HGhub Plus v0.3.5
+
+**[Download Windows x64 portable ZIP · v0.3.5](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.5/HGhub-Plus-0.3.5-Windows-x64.zip)**
+
+Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
 
