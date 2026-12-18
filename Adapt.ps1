@@ -68,6 +68,8 @@ try{
   RequireSuccess 'release checks'
   node tests/plus/smoke.mjs
   RequireSuccess 'UI'
+  node tests/plus/dock.mjs
+  RequireSuccess 'mini player'
   node tests/plus/playback.mjs
   RequireSuccess 'playback retry'
   pnpm app:build --no-bundle

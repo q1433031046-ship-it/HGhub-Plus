@@ -1,5 +1,15 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.3.6 · Windows x64
+
+- 普通视频播放时点返回可在应用内小窗继续观看。支持移动、调整大小、暂停、前进 3 秒、双击还原和关闭。在增强设置中可关闭此功能。
+- 修复搜索结果按 Q 加入或移出待看。改善进度条边缘点击和拖动，右方向键前进 3 秒，左方向键后退 5 秒。
+- 详情页和播放页提供「在浏览器中打开原片」。首次解析后请核对域名，片源需要提供有效的 HTTPS 网页。
+
+### English
+
+- Keep watching while browsing with the optional mini player. Search cards support Q. Improved seeking and added original-page access during normal playback.
+
 ## 0.3.5 · Windows x64
 
 - 待看队列显示片源名称。名称为空或插件已移除时显示原编号，方便识别已有条目。队列顺序、播放进度和数据格式保持不变。

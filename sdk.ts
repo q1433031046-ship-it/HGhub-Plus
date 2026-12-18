@@ -1,4 +1,4 @@
-export const hostVersion='0.3.5'
+export const hostVersion='0.3.6'
 export const capabilities={
  covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
  filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -40,7 +40,7 @@ export function parse(raw:string):Mod{
  requireValid(Number.isInteger(m.value)&&m.value>=min&&m.value<=max,'规则参数超出范围')
  return m
 }
-export function number(v:string){return v.split('.').reduce((a,b)=>a*10000+Number(b),0)}
+export function number(v:string){return v.split('-')[0].split('.').reduce((a,b)=>a*10000+Number(b),0)}
 function problem(reg:Registry,id:string,stack=new Set<string>(),seen=new Set<string>()):string{
  const m=reg[id].mod
  if(stack.has(id))return '循环依赖 '+id
