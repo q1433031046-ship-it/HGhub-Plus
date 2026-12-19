@@ -1,5 +1,16 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.3.8 · Windows x64
+
+- 左侧「测速」进入后自动检测，逐条显示响应时间和状态。置顶优先，其余按有效列表返回耗时排序。跨分区检测，其他分区的片源名称默认收起。列表耗时不代表视频带宽。
+- 在已有日期筛选的列表选择「自定义日期」。支持只填一端或选择任意起止日期，包含结束当天。仅筛选已加载且提供发布时间的条目。
+- 在「增强设置」开启「屏蔽 AI 短剧（按标题）」。默认关闭，匹配标题中的 AI 短剧字样，不做画面识别。
+- 中键点分类或搜索封面只新建顶部后台标签，点击标签才打开影片。可用 × 或中键关闭标签。标签栏和增强设置均可切换返回列表时的小窗播放。标签仅在本次浏览期间保留，回首页或切换分区会清空。
+
+### English
+
+Open Speed in the sidebar for automatic list checks and ranked results. Choose custom dates, optionally hide titles marked as AI short dramas, and middle-click covers to add background tabs without starting playback. Mini player behavior is independently configurable.
+
 ## 0.3.7 · Windows x64
 
 - 在「分类」或「片源导航」点击「全体测速」，跨分区检测已启用、状态可用且内容偏好允许的片源。手动触发，最多同时测 3 个，单源 8 秒超时，可中途停止。

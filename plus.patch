@@ -388,7 +388,7 @@ index 0000000..5c498f5
 +    versions
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..f25eeae 100644
+index 5b5d679..3cdc4eb 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -397,7 +397,7 @@ index 5b5d679..f25eeae 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.3.7",
++  "version": "0.3.8",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -434,16 +434,17 @@ index 0000000..1eaa962
 +    assert!(entries.as_array().unwrap().is_empty());
 +}
 diff --git a/src/App.tsx b/src/App.tsx
-index 9c54223..a3b70b1 100644
+index 9c54223..d15239b 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
-@@ -21,13 +21,19 @@ import "./plugins/legacy-adapter.css";
+@@ -21,13 +21,20 @@ import "./plugins/legacy-adapter.css";
  import "./plugins/watch-experience.css";
  import "./plugins/refined-pages.css";
  import "./plugins/source-tags.css";
 -import ImmersiveHome from "./plugins/ImmersiveHome";
++import {VideoTabs} from './plus/VideoTabs'
 +import Dock from './plus/Dock'
-+import {Home,Panel} from './plus/Panel'
++import {Home,Panel,SpeedPage} from './plus/Panel'
 +import {usePlus} from './plus/state'
 +
  import { runBack } from "./back";
@@ -455,20 +456,24 @@ index 9c54223..a3b70b1 100644
 +  const plus=usePlus(),app=useStore(),host=useHost(),[collapsed,setCollapsed]=useState(false),top=app.stack[app.stack.length-1];
 +  const pages=app.dock?[...app.stack,app.dock]:app.stack
 +  useEffect(()=>{if(plus.safe)app.setDock(undefined)},[plus.safe])
-+  useEffect(()=>()=>app.setDock(undefined),[plus.zone])
++  useEffect(()=>()=>{app.setDock(undefined);app.setVideoTabs([])},[plus.zone])
    const backRef=useRef(()=>{});
    backRef.current=()=>{if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(app.tab!=="home")app.setTab("home");else void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
    useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current()).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);
-@@ -46,15 +52,16 @@ function Application() {
+@@ -44,17 +51,19 @@ function Application() {
+   const tabH = app.tabIcons ? 50 : 40;
+   return <div className={`absolute inset-0 flex flex-col bg-canvas win-root plat-${app.platform}`} data-card-columns={app.cardColumns || undefined} style={{...(isMobile?{"--sat":"max(env(safe-area-inset-top), 12px)","--sab":app.platform==="android"?"env(safe-area-inset-bottom)":"max(env(safe-area-inset-bottom), 16px)","--tabbar-h":`${tabH}px`}:{}), ...(app.cardColumns?{"--hg-card-cols":app.cardColumns}:{})} as React.CSSProperties}>
      {!isMobile&&!app.watching&&<DesktopTitleBar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)}/>}
++    {!isMobile&&<VideoTabs/>}
      <div className="relative flex-1 min-h-0 flex">{!isMobile&&!app.theater&&!app.watching&&<DesktopRail collapsed={collapsed}/>}<main className={`relative flex-1 min-w-0 overflow-hidden win-main ${app.watching?"is-watching-main":app.theater?"is-theater-main":""}`}>
        <div className="absolute inset-0" inert={app.tab!=="home"||!!top} hidden={app.tab!=="home"||!!top} style={{bottom:isMobile&&!top&&!app.fs&&!app.clean&&!app.watching?`calc(${tabH}px + var(--sab, 0px))`:0}}>
 -        <ImmersiveHome active={app.tab==="home"&&!top} open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>
 +        <Home/>
        </div>
-       <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?`calc(${tabH}px + var(--sab, 0px))`:0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
+-      <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?`calc(${tabH}px + var(--sab, 0px))`:0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
 -      {app.stack.map((page,i)=><div key={page.key} className={`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
 -        {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} onBack={app.pop} manage={manage} active={i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
++      <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?`calc(${tabH}px + var(--sab, 0px))`:0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="speed"?<SpeedPage/>:app.tab==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
 +      {pages.map((page,i)=><div key={page.key} className={page===app.dock?"plus-mini":`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
 +        {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} onBack={page===app.dock?()=>app.setDock(undefined):app.pop} manage={manage} active={page===app.dock||i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
 +        {page===app.dock&&<Dock/>}
@@ -782,11 +787,45 @@ index ec04383..b3e91df 100644
        if (active.current !== controller) return;
        setRelease(result);
        setMessage(result ? result.available ? `发现新版本 ${result.tag}` : `暂无更新 · 最新发布 ${result.tag}` : "暂无正式发布版本");
+diff --git a/src/plugins/ArticlePage.tsx b/src/plugins/ArticlePage.tsx
+index 30ae2d7..3addec0 100644
+--- a/src/plugins/ArticlePage.tsx
++++ b/src/plugins/ArticlePage.tsx
+@@ -1,3 +1,4 @@
++import {visibleItems,useHideDrama} from '../plus/titleFilter'
+ import { createElement, useEffect, useMemo, useState, type ReactNode } from "react";
+ import type { ArticleDetail, ArticleItem, Page } from "./protocol";
+ import { openPluginLink, pluginError, type InstalledPlugin } from "./client";
+@@ -10,7 +11,8 @@ import MediaInteractions from "./MediaInteractions";
+ 
+ export function ArticleList({ plugin, onBack, open }: { plugin: InstalledPlugin; onBack: () => void; open: (articleId: string) => void }) {
+   const request = usePluginRequests(), [page, setPage] = useState<Page<ArticleItem> | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+-  const covers = useAssetUrls(plugin.meta.id, page?.items.flatMap(i => i.cover ? [i.cover] : []) || []); let coverIndex = 0;
++  const visible=visibleItems(page?.items||[],useHideDrama())
++  const covers = useAssetUrls(plugin.meta.id, visible.flatMap(i => i.cover ? [i.cover] : []) || []); let coverIndex = 0;
+   const load = async (cursor?: string) => {
+     setBusy(true); setError("");
+     try {
+@@ -20,8 +22,8 @@ export function ArticleList({ plugin, onBack, open }: { plugin: InstalledPlugin;
+   };
+   useEffect(() => { void load(); }, []);
+   return <BrowseFrame title={`${plugin.meta.name} · 图文`} tools={<button onClick={onBack}>返回</button>}><Notice error={error}/>
+-    {page?.items.map(item => <ArticleCard key={item.id} cover={item.cover ? covers[coverIndex++] : undefined} item={item} open={() => open(item.id)}/>)}
+-    {busy && <p role="status">正在读取图文…</p>}{error && <button onClick={() => void load()}>重试图文</button>}{page && !page.items.length && <p>暂无图文</p>}
++    {visible.map(item => <ArticleCard key={item.id} cover={item.cover ? covers[coverIndex++] : undefined} item={item} open={() => open(item.id)}/>)}
++    {busy && <p role="status">正在读取图文…</p>}{error && <button onClick={() => void load()}>重试图文</button>}{page && !visible.length && <p>暂无图文</p>}
+     {page?.next && <button disabled={busy} onClick={() => void load(page.next || undefined)}>更多图文</button>}
+   </BrowseFrame>;
+ }
 diff --git a/src/plugins/BrowsePages.tsx b/src/plugins/BrowsePages.tsx
-index 4cf907b..2f4ac0e 100644
+index 4cf907b..1b6d49a 100644
 --- a/src/plugins/BrowsePages.tsx
 +++ b/src/plugins/BrowsePages.tsx
-@@ -4,6 +4,9 @@ import { useHost } from "./HostContext";
+@@ -1,9 +1,13 @@
++import {visibleItems,useHideDrama} from '../plus/titleFilter'
+ import { isMobile } from "../environment";
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import { useHost } from "./HostContext";
  import { pluginError, type InstalledPlugin } from "./client";
  import { usePluginRequests } from "./usePluginRequests";
  import type { Category, Filter, FilterOption, MediaItem, Page, Section } from "./protocol";
@@ -796,7 +835,7 @@ index 4cf907b..2f4ac0e 100644
  import MediaCards, {MediaRow} from "./MediaCards";
  import type { OpenSection } from "./SectionPage";
  import { mergeSearch, type SearchHit } from "./searchModel";
-@@ -45,8 +48,9 @@ export function FilterControls({filters,values,change}:{filters:Filter[];values:
+@@ -45,8 +49,9 @@ export function FilterControls({filters,values,change}:{filters:Filter[];values:
    return <div className="hpp-filters browse-filters">{filters.map(f=><fieldset key={f.id}><legend>{f.label}</legend>{f.options.map(o=>{const checked=(values[f.id]||[]).includes(o.id);return <label key={o.id} className={checked?"is-checked":undefined}><input type={f.multiple?"checkbox":"radio"} name={`filter-${f.id}`} checked={checked} onChange={e=>change({...values,[f.id]:f.multiple?e.target.checked?[...(values[f.id]||[]),o.id]:(values[f.id]||[]).filter(id=>id!==o.id):[o.id]})}/>{o.label}</label>;})}<button type="button" aria-pressed={!values[f.id]?.length} onClick={()=>change({...values,[f.id]:[]})}>不限</button></fieldset>)}</div>;
  }
  export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:()=>void;openContent?:(kind:"live"|"articles"|"feed"|"recommendations",pluginId:string)=>void}) {
@@ -807,7 +846,7 @@ index 4cf907b..2f4ac0e 100644
    const [editingSource, setEditingSource] = useState<{ id: string; name: string } | null>(null);
    const closeTagEditor = useCallback(() => setEditingSource(null), []);
    const tag = sourceTags.find(item => item.id === tagId);
-@@ -54,15 +58,22 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+@@ -54,15 +59,22 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
    const filtered = untagged
      ? available.filter(p => !sourceTags.some(item => item.sourceIds.includes(p.meta.id)))
      : tag ? available.filter(p => tag.sourceIds.includes(p.meta.id)) : available;
@@ -820,7 +859,7 @@ index 4cf907b..2f4ac0e 100644
    return <div className={"hpp-page hpp-category-page refined-page"+(isMobile?" refined-mobile":"")}><header className="shrink-0 px-4 pb-2" style={{paddingTop:"calc(var(--sat,0px) + 14px)"}}><h1 className="text-[24px] font-bold text-on leading-none">分类</h1></header>
    <nav className="source-tag-category-filter" aria-label="按标签筛选片源">
 +    {canNavigate&&<button type="button" onClick={()=>showNav(true)}>片源导航</button>}
-+    {pool.length>0&&<button title={speed.summary} onClick={speed.toggle}>{speed.button}</button>}
++
      <button type="button" aria-pressed={!tag && !untagged} onClick={() => setTagId("")}>全部</button>
      {sourceTags.map(item => <button type="button" key={item.id} aria-pressed={tag?.id === item.id}
        onClick={() => setTagId(item.id)}>{item.name}</button>)}
@@ -831,7 +870,7 @@ index 4cf907b..2f4ac0e 100644
      {current && <div className="source-tag-category-actions">
        {openContent && <nav className="hpp-content-entries" aria-label="其他内容">{([['recommendations','home.getSections','推荐分区'],['live','live.resolve','直播'],['articles','articles.list','图文'],['feed','feed.list','信息流']] as const).filter(([,method])=>current.methods.includes(method)).map(([kind,,label])=><button key={kind} aria-label={label+" · "+current.meta.name} onClick={()=>openContent(kind,current.meta.id)}><span className="category-entry-icon"><IGrid size={18}/></span><span><strong>{label}</strong><small>{current.meta.name}</small></span><IChevR size={16}/></button>)}</nav>}
        <button className="source-tag-category-edit" type="button" onClick={() => setEditingSource(current.meta)}>设置标签</button>
-@@ -72,7 +83,7 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+@@ -72,7 +84,7 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
    {editingSource && <SourceTagAssignmentDialog source={editingSource} close={closeTagEditor} />}
    </div>;
  }
@@ -840,7 +879,7 @@ index 4cf907b..2f4ac0e 100644
    const strip=useRef<HTMLElement>(null), [edges,setEdges]=useState({left:false,right:false});
    useEffect(()=>{
      if(isMobile)return;
-@@ -89,7 +100,7 @@ function CategorySourceTabs({plugins,selectedId,select}:{plugins:InstalledPlugin
+@@ -89,7 +101,7 @@ function CategorySourceTabs({plugins,selectedId,select}:{plugins:InstalledPlugin
      return()=>{observer.disconnect();el.removeEventListener("scroll",measure);el.removeEventListener("wheel",wheel);};
    },[plugins.map(p=>p.meta.id).join("|")]);
    useEffect(()=>{strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});},[selectedId]);
@@ -849,7 +888,7 @@ index 4cf907b..2f4ac0e 100644
    if(isMobile)return nav;
    const move=(direction:number)=>strip.current!.scrollBy({left:direction*strip.current!.clientWidth*.8,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
    return <div className="category-source-bar" data-overflow={edges.left||edges.right}><button className="category-scroll-arrow" aria-label="向前滚动片源" disabled={!edges.left} onClick={()=>move(-1)}><IBack size={18}/></button>{nav}<button className="category-scroll-arrow" aria-label="向后滚动片源" disabled={!edges.right} onClick={()=>move(1)}><IChevR size={18}/></button></div>;
-@@ -112,10 +123,11 @@ function CategoryPreview({plugin,category,open,all}:{plugin:InstalledPlugin;cate
+@@ -112,10 +124,11 @@ function CategoryPreview({plugin,category,open,all}:{plugin:InstalledPlugin;cate
  }
  function CategorySource({plugin:p,open,initialCategory}:{plugin:InstalledPlugin;open:OpenMedia;initialCategory?:string}) {
    const metadata=usePluginRequests(),[tree,setTree]=useState<Category[]>([]),[category,setCategory]=useState(""),[error,setError]=useState(""),[filters,setFilters]=useState<Filter[]>([]),[sorts,setSorts]=useState<FilterOption[]>([]),[values,setValues]=useState<Record<string,string[]>>({}),[sort,setSort]=useState("");
@@ -862,7 +901,7 @@ index 4cf907b..2f4ac0e 100644
  }
  type SearchFailure = { message: string; cursor?: string };
  
-@@ -125,8 +137,9 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+@@ -125,8 +138,9 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
    const [warnings,setWarnings]=useState<Record<string,string>>({});
    const [viewMode,setViewMode]=useState<"grid"|"detail">("grid");
    const [showScope,setShowScope]=useState(false),inputRef=useRef<HTMLInputElement>(null);
@@ -874,6 +913,60 @@ index 4cf907b..2f4ac0e 100644
    useEffect(()=>{if(!/Android|iPhone|iPad/i.test(navigator.userAgent))inputRef.current?.focus();},[]);
  
    const available=sources.filter(p=>p.methods.includes("search.search")),chosen=prefs.searchMode==="all"?available:prefs.searchIds.flatMap(id=>available.find(p=>p.meta.id===id)||[]).slice(0,prefs.searchMode==="single"?1:undefined),ids=chosen.map(p=>p.meta.id+p.revision).join("|");
+@@ -171,7 +185,8 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+   };
+   const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();searchFilters.current=values;setSubmitted(q);setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);for(const p of chosen)void load(p,q,n);};
+   useEffect(()=>{if(submitted)search(submitted);},[JSON.stringify(values)]);
+-  const hits=chosen.flatMap(p=>(pages[p.meta.id]?.items||[]).map(item=>({pluginId:p.meta.id,item}))),groups=mergeSearch(hits);
++  const hide=useHideDrama()
++  const hits=chosen.flatMap(p=>visibleItems(pages[p.meta.id]?.items||[],hide).map(item=>({pluginId:p.meta.id,item}))),groups=mergeSearch(hits);
+   const visibleGroups=tab==="all"?groups:hits.filter(h=>h.pluginId===tab).map(h=>[h]);
+   const activeSources=tab==="all"?chosen:chosen.filter(p=>p.meta.id===tab);
+   const failedSources = aggregate ? chosen.filter(p => errors[p.meta.id]) : [];
+diff --git a/src/plugins/FeedPage.tsx b/src/plugins/FeedPage.tsx
+index 81a9fb0..e2b8828 100644
+--- a/src/plugins/FeedPage.tsx
++++ b/src/plugins/FeedPage.tsx
+@@ -1,3 +1,4 @@
++import {visibleItems,useHideDrama} from '../plus/titleFilter'
+ import PluginMediaDetail from "./PluginMediaDetail";
+ import { useStore } from "../store";
+ import { useEffect, useMemo, useRef, useState } from "react";
+@@ -16,6 +17,7 @@ export default function FeedPage({ plugin, onBack, active, openMedia }: {
+   plugin: InstalledPlugin; onBack: () => void; active: boolean; openMedia: (mediaId: string) => void;
+ }) {
+   const request = usePluginRequests(), host = useHost(), epoch = useRef(0), lock = useRef(false);
++  const hide=useHideDrama()
+   const [page, setPage] = useState<Page<MediaItem> | null>(null), [index, setIndex] = useState(0);
+   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+   const failedCursor = useRef<string | undefined>(undefined), advanceAfterRetry = useRef(false);
+@@ -28,7 +30,7 @@ export default function FeedPage({ plugin, onBack, active, openMedia }: {
+       const result = await request<Page<MediaItem>>("call", { id: plugin.meta.id, method: "feed.list", args: { cursor, limit: 20 } });
+       if (n !== epoch.current) return;
+       const oldItems = cursor ? page?.items || [] : [], ids = new Set(oldItems.map(i => i.id));
+-      const added = result.items.filter(item => { if (ids.has(item.id)) return false; ids.add(item.id); return true; });
++      const added = visibleItems(result.items,hide).filter(item => { if (ids.has(item.id)) return false; ids.add(item.id); return true; });
+       setPage({ ...result, next: cursor && result.next === cursor ? null : result.next, items: [...oldItems, ...added] });
+       if (!cursor) setIndex(0);
+       else if (advance && added.length) setIndex(oldItems.length);
+@@ -36,7 +38,7 @@ export default function FeedPage({ plugin, onBack, active, openMedia }: {
+       if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e));
+     } finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
+   };
+-  useEffect(() => { void load(); return () => { epoch.current++; lock.current = false; request.cancelAll(); }; }, [plugin.meta.id, plugin.revision]);
++  useEffect(() => { void load(); return () => { epoch.current++; lock.current = false; request.cancelAll(); }; }, [plugin.meta.id, plugin.revision,hide]);
+   const next = () => {
+     if (page && index + 1 < page.items.length) setIndex(index + 1);
+     else if (page?.next) void load(page.next, true);
+@@ -44,7 +46,7 @@ export default function FeedPage({ plugin, onBack, active, openMedia }: {
+   const previous = () => setIndex(i => Math.max(0, i - 1));
+   const current = page?.items[index];
+   const app=useStore();
+-  return <div className="legacy-home">{current ? <PluginMediaDetail key={current.id} plugin={plugin} mediaId={current.id} entryEpisodeId={current.entryEpisodeId} entryItem={current} active={active} onBack={onBack} manage={()=>app.push({kind:"plugins",focusId:plugin.meta.id})} onSwitch={(pluginId,mediaId,start)=>app.push({kind:"media",pluginId,mediaId,start})} presentation={{title:current.title,onNext:page?.next||index+1<(page?.items.length||0)?next:undefined,onPrevious:index?previous:undefined,queueIndex:index,total:page?.items.length}}/>:<div className="hpp-empty"><button onClick={onBack}>返回</button><Notice error={error}/>{busy?"正在读取信息流…":"暂无信息流"}<button onClick={()=>void load(failedCursor.current,advanceAfterRetry.current)}>重试信息流</button></div>}{current && error && <div className="hpp-home-errors"><Notice error={error}/><button disabled={busy} onClick={()=>void load(failedCursor.current,advanceAfterRetry.current)}>重试信息流</button></div>}</div>;
++  return <div className="legacy-home">{current ? <PluginMediaDetail key={current.id} plugin={plugin} mediaId={current.id} entryEpisodeId={current.entryEpisodeId} entryItem={current} active={active} onBack={onBack} manage={()=>app.push({kind:"plugins",focusId:plugin.meta.id})} onSwitch={(pluginId,mediaId,start)=>app.push({kind:"media",pluginId,mediaId,start})} presentation={{title:current.title,onNext:page?.next||index+1<(page?.items.length||0)?next:undefined,onPrevious:index?previous:undefined,queueIndex:index,total:page?.items.length}}/>:<div className="hpp-empty"><button onClick={onBack}>返回</button><Notice error={error}/>{busy?"正在读取信息流…":"暂无信息流"}{page?.next?<button onClick={()=>next()}>下一页</button>:<button onClick={()=>void load(failedCursor.current,advanceAfterRetry.current)}>重试信息流</button>}</div>}{current && error && <div className="hpp-home-errors"><Notice error={error}/><button disabled={busy} onClick={()=>void load(failedCursor.current,advanceAfterRetry.current)}>重试信息流</button></div>}</div>;
+ }
+ 
+ export function FeedEntry({plugin,item,active,onEnded,openMedia,immersive=false}:{plugin:InstalledPlugin;item:MediaItem;active:boolean;onEnded:()=>void;openMedia:(id:string)=>void;immersive?:boolean}) {
 diff --git a/src/plugins/HostContext.tsx b/src/plugins/HostContext.tsx
 index 1088978..ae384bb 100644
 --- a/src/plugins/HostContext.tsx
@@ -922,10 +1015,11 @@ index 1088978..ae384bb 100644
 +  return <Ctx.Provider value={{ watchMetadata, observeWatchMetadata, sourceTags, saveSourceTags, plugins, sources, library:visibleLibrary, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
  }
 diff --git a/src/plugins/MediaCards.tsx b/src/plugins/MediaCards.tsx
-index 5abaabd..8207569 100644
+index 5abaabd..3e80f7d 100644
 --- a/src/plugins/MediaCards.tsx
 +++ b/src/plugins/MediaCards.tsx
-@@ -1,11 +1,14 @@
+@@ -1,11 +1,16 @@
++import {visibleItems,useHideDrama} from '../plus/titleFilter'
  import { WatchBadge, useObserveWatchCounts, useWorkWatchStatus } from "./WatchBadge";
  import type { WatchStatus } from "./watchStatus";
  import { IPlayF } from "../icons";
@@ -935,6 +1029,7 @@ index 5abaabd..8207569 100644
  import { pluginCommand, releaseMedia } from "./client";
  
 -export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
++import {useMiddleTab} from '../plus/VideoTabs'
 +import {Action,Stamp,useImages,useFiltered} from '../plus/Cards'
 +import {usePlus} from '../plus/state'
 +export function useAssetUrls(pluginId:string,assets:ImageRef[]){return useImages(pluginId,assets,useLegacy)}
@@ -942,7 +1037,7 @@ index 5abaabd..8207569 100644
    const [urls,setUrls]=useState<string[]>([]);
    const encoded=JSON.stringify(assets);
    useEffect(()=>{
-@@ -21,22 +24,56 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
+@@ -21,22 +26,57 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
      return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
    },[pluginId,encoded]);return urls;
  }
@@ -981,6 +1076,7 @@ index 5abaabd..8207569 100644
 +}
 +
 +export default function MediaCards({ pluginId, items:input, open, landscape=false, filter=false,onLimit }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean;filter?:boolean;onLimit?:(limit:boolean)=>void}) {
++  const middle=useMiddleTab()
 +  const {filtered:items,bar}=useFiltered(input,usePlus().options.filter!==false&&filter,onLimit);
    const watchStatus = useWorkWatchStatus();
    useObserveWatchCounts(items.map(item => ({ pluginId, item })));
@@ -991,21 +1087,29 @@ index 5abaabd..8207569 100644
      const cover=(landscape?item.backdrop||item.cover:item.cover)?urls[n++]:undefined;
 -    return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster">{cover?<img src={cover} alt="" loading="lazy"/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
 -  })}</div>;
-+    return <button className="hpp-media-card" key={item.id} onClick={()=>open(item)}><div className="hpp-poster"><Action id={pluginId} item={item}/>{cover?<RecoverableCover key={cover} src={cover}/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong>{item.title}</strong><p><Stamp item={item}/>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
++    return <button {...middle(pluginId,item)} className="hpp-media-card" key={item.id} onClick={()=>open(item)}><div className="hpp-poster"><Action id={pluginId} item={item}/>{cover?<RecoverableCover key={cover} src={cover}/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong>{item.title}</strong><p><Stamp item={item}/>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
 +  })}</div></>;
  }
  
 -export function RowCard({ v, onOpen, cover, status }: { v: MediaItem; onOpen: () => void; cover?: string; status?: WatchStatus }) {
 +export function RowCard({ v, onOpen, cover, status,pluginId }: {pluginId?:string; v: MediaItem; onOpen: () => void; cover?: string; status?: WatchStatus }) {
    return (
-     <button onClick={onOpen} className="legacy-row-card w-[104px] shrink-0 text-left snap-start pressable group">
+-    <button onClick={onOpen} className="legacy-row-card w-[104px] shrink-0 text-left snap-start pressable group">
++    <button {...useMiddleTab()(pluginId,v)} onClick={onOpen} className="legacy-row-card w-[104px] shrink-0 text-left snap-start pressable group">
        <div className="relative w-full rounded-(--r-sm) overflow-hidden bg-s1 elev-1" style={{ paddingTop: "133%" }}>
 -        {cover ? <img src={cover} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
 +        {pluginId&&<Action id={pluginId} item={v}/>}{cover ? <RecoverableCover key={cover} src={cover} className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
          <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/75 to-transparent" />
          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold brand-grad">
            {v.badge || (v.status === "finished" ? "完结" : v.episodeCount ? `${v.episodeCount}集` : v.type || "")}
-@@ -56,6 +93,6 @@ export function MediaRow({ pluginId, items, open }: { pluginId: string; items: M
+@@ -51,11 +91,12 @@ export function RowCard({ v, onOpen, cover, status }: { v: MediaItem; onOpen: ()
+ }
+ 
+ 
+-export function MediaRow({ pluginId, items, open }: { pluginId: string; items: MediaItem[]; open: (item: MediaItem) => void }) {
++export function MediaRow({ pluginId, items:raw, open }: { pluginId: string; items: MediaItem[]; open: (item: MediaItem) => void }) {
++  const items=visibleItems(raw,useHideDrama())
+   const urls = useAssetUrls(pluginId, items.flatMap(item => item.cover ? [item.cover] : []));
    const watchStatus = useWorkWatchStatus();
    useObserveWatchCounts(items.map(item => ({ pluginId, item })));
    let index = 0;
@@ -1014,7 +1118,7 @@ index 5abaabd..8207569 100644
      cover={item.cover ? urls[index++] : undefined} onOpen={() => open(item)}/>)}</>;
  }
 diff --git a/src/plugins/PluginMediaDetail.tsx b/src/plugins/PluginMediaDetail.tsx
-index 8fa43a7..f54ba3f 100644
+index 8fa43a7..db469e1 100644
 --- a/src/plugins/PluginMediaDetail.tsx
 +++ b/src/plugins/PluginMediaDetail.tsx
 @@ -2,7 +2,7 @@ import { WatchBadge, watchLabel, useObserveWatchCounts, useWorkWatchStatus } fro
@@ -1081,7 +1185,7 @@ index 8fa43a7..f54ba3f 100644
  export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, active = true, start, onSwitch, presentation = {}, entryEpisodeId, entryItem }: {
    plugin: InstalledPlugin; mediaId: string; onBack?: () => void; manage: () => void; active?: boolean; presentation?: FeedPresentation; entryEpisodeId?: string; entryItem?: MediaItem;
    start?: SourceStart; onSwitch: (pluginId: string, mediaId: string, start?: SourceStart) => void;
-@@ -51,25 +99,30 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -51,25 +99,31 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
    const host = useHost(), request = usePluginRequests(), metadataRequest = usePluginRequests();
    const [detail, setDetail] = useState<MediaDetail | null>(() => peekMetadata<MediaDetail>(plugin, 'media.getDetail', { id: mediaId }) || null), [error, setError] = useState("");
    const homePreview = presentation.mode === "preview";
@@ -1090,8 +1194,9 @@ index 8fa43a7..f54ba3f 100644
    const [playIntent, setPlayIntent] = useState(0);
 -  const [fullPlayback, setFullPlayback] = useState(!!start);
 -  const [detailOpen, setDetailOpen] = useState(!homePreview && !start);
-+  const [fullPlayback, setFullPlayback] = useState(!!start||!!queued);
-+  const [detailOpen, setDetailOpen] = useState(!homePreview && !start && !queued);
++  const tabPlayback=!homePreview&&app.videoTabs?.some(t=>t.key===(app.dock||app.stack.at(-1))?.key&&t.pluginId===plugin.meta.id&&t.mediaId===mediaId)
++  const [fullPlayback, setFullPlayback] = useState(!!start||!!queued||!!tabPlayback);
++  const [detailOpen, setDetailOpen] = useState(!homePreview && !start && !queued && !tabPlayback);
    const [detailRound, setDetailRound] = useState(0);
    const [needsDetail, setNeedsDetail] = useState(!entryEpisodeId || !homePreview);
    const [episodePage, setEpisodePage] = useState(0);
@@ -1118,7 +1223,7 @@ index 8fa43a7..f54ba3f 100644
    const watchCount = host.watchMetadata[libraryKey(plugin.meta.id, mediaId)]?.count ?? 0;
    const openDetail = () => {
      if (detail && watchCount > (detail.episodeCount ?? Math.max(0, ...detail.playlists.map(list => list.episodes.length)))) {
-@@ -83,6 +136,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -83,6 +137,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
    const [choices, setChoices] = useState<PreparedMedia["choices"] | null>(null);
    const [switching, setSwitching] = useState(false), startedFromSource = useRef(false);
    const selection = useRef(initialPlaybackSelection(plugin.meta.id));
@@ -1131,7 +1236,7 @@ index 8fa43a7..f54ba3f 100644
    const attempted = useRef(new Set<string>());
    const sequence = useRef(0), position = useRef(0), refreshed = useRef(false), current = useRef<{ ep: Episode; playlistId?: string } | null>(null);
    const detailRef = useRef<MediaItem | null>(detail || entryItem || null), latestHost = useRef(host); detailRef.current = detail || entryItem || null; latestHost.current = host;
-@@ -190,17 +249,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -190,17 +250,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        setBusy(false);
        if (!canPlay) { if (session.current) releaseMedia(session.current.sessionId); session.current = null; setMedia(null); }
        void saveRef.current().catch(e => setError(pluginError(e)));
@@ -1153,7 +1258,7 @@ index 8fa43a7..f54ba3f 100644
      if (reason !== 'refresh') { playing.current = false; progress.pause(); }
      if (reason !== "refresh") { void save().catch(() => {}); request.cancelAll(); }
      if (n !== sequence.current) return;
-@@ -212,7 +272,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -212,7 +273,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
          chosen = { ...chosen, streamIndex: 0, resolverStreamIndex: 0 };
        }
        if (reason === "switch") refreshed.current = false;
@@ -1162,7 +1267,7 @@ index 8fa43a7..f54ba3f 100644
        selection.current = chosen;
        const { serverId, ...options } = chosen;
        const prepared = async () => {
-@@ -226,13 +286,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -226,13 +287,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        };
        const [preparedResult, savedResult] = await Promise.allSettled([
          prepared(),
@@ -1179,7 +1284,7 @@ index 8fa43a7..f54ba3f 100644
          position.current = savedResult.value?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
          viewing.current = { started: false, initial: position.current };
          lastSave.current = 0;
-@@ -247,13 +308,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -247,13 +309,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        playbackTiming(r.sessionId, 'prepared', started);
        return r.choices.resolverRoute;
      } catch (e) {
@@ -1206,7 +1311,7 @@ index 8fa43a7..f54ba3f 100644
        }
      } finally { if (n === sequence.current) { transitioning.current = false; setBusy(false); } }
    };
-@@ -291,7 +363,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -291,7 +364,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        const resume = entry?.lastProgress;
        let list = (resume && resumeList(detail, resume)) || detail.playlists[0];
        if (!list) { setError("暂无可播放分集"); return; }
@@ -1215,7 +1320,7 @@ index 8fa43a7..f54ba3f 100644
        const cursors = new Set<string>();
        while ((!list.episodes.length || (wanted && !list.episodes.some(e => e.id === wanted))) && list.next && !cursors.has(list.next) && plugin.methods.includes("media.listEpisodes")) {
          cursors.add(list.next);
-@@ -311,10 +383,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -311,10 +384,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      return()=>{live=false;};
    }, [!!detail, start, active, canPlay, playbackRequested]);
    const selectPlayback = (update: Partial<PlaybackSelection>) => {
@@ -1232,7 +1337,7 @@ index 8fa43a7..f54ba3f 100644
      if (!active) { failedWhileHidden.current = true; return; }
      const c = current.current; if (!c) return;
      if (!refreshed.current) { refreshed.current = true; void play(c.ep, "refresh", c.playlistId); }
-@@ -328,7 +405,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -328,7 +406,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        }
        const next = host.prefs.playbackFallback && alternatives.find(s => !attempted.current.has(key(s)));
        if (next) { attempted.current.add(key(next)); void play(c.ep, "fallback", c.playlistId, next); }
@@ -1244,7 +1349,7 @@ index 8fa43a7..f54ba3f 100644
      }
    };
    const currentList = detail?.playlists.find(p => p.id === playlist);
-@@ -390,7 +470,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -390,7 +471,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      } catch (e) { if ((e as { code?: string }).code !== 'CANCELLED') setError(pluginError(e)); }
      finally { advancing.current = false; setBusy(false); }
    };
@@ -1260,7 +1365,7 @@ index 8fa43a7..f54ba3f 100644
    const beginEpisode = (ep: Episode) => {
      setPlayIntent(v=>v+1);
      setFullPlayback(true); setDetailOpen(false); autoStarted.current = true;
-@@ -399,6 +486,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -399,6 +487,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
    };
    const beginPlayback = () => {
      setPlayIntent(v=>v+1);
@@ -1270,7 +1375,7 @@ index 8fa43a7..f54ba3f 100644
      if (current.current && current.current.playlistId !== (playlist || undefined)) {
        const first = currentList?.episodes.find(ep=>!ep.locked);
        if (first) beginEpisode(first);
-@@ -434,10 +524,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -434,10 +525,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      {resume&&<button disabled={busy} onClick={()=>{const list=resumeList(detail,resume),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
      {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
    const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
@@ -1296,7 +1401,7 @@ index 8fa43a7..f54ba3f 100644
        previousPreview={fullPlayback ? previousEpisode ? {title:previousEpisode.label || '上一集',poster} : undefined : presentation.previousPreview}
        nextPreview={fullPlayback ? nextEpisode ? {title:nextEpisode.label || '下一集',poster} : undefined : presentation.nextPreview}
        onPanelChange={panel=>{if(panel==='detail'||panel==='episodes')setNeedsDetail(true);}}
-@@ -470,12 +574,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -470,12 +575,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
        onPlaying={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;playing.current=true;viewing.current.started=true;progress.playing();prepareNext();}}
        onStopped={()=>{playing.current=false;prefetch.stopWarm();if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;progress.pause();void save().catch(e=>setError(pluginError(e)));}}
@@ -1314,7 +1419,7 @@ index 8fa43a7..f54ba3f 100644
        {detail && <div className="hg-detail-secondary"><button aria-pressed={!!entry?.tracking} onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking ? "已追更" : "追更这部作品"}</button><details><summary>更多作品信息</summary><MediaInteractions plugin={plugin} detail={detail}/><button onClick={manage}>管理此片源</button></details></div>}
      </MediaDetailSheet>}
 diff --git a/src/plugins/SearchPosters.tsx b/src/plugins/SearchPosters.tsx
-index 8a95893..ec22087 100644
+index 8a95893..c38496a 100644
 --- a/src/plugins/SearchPosters.tsx
 +++ b/src/plugins/SearchPosters.tsx
 @@ -2,6 +2,7 @@ import { WatchBadge, useObserveWatchCounts, useWorkWatchStatus } from "./WatchBa
@@ -1325,7 +1430,20 @@ index 8a95893..ec22087 100644
  import type { SearchHit } from "./searchModel";
  
  const count = (n: number) => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")}万` : String(n);
-@@ -37,6 +38,7 @@ function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; po
+@@ -26,6 +27,7 @@ function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; po
+   const urls = useAssetUrls(pluginId, posters.flatMap(p => p.hit.item.cover ? [p.hit.item.cover] : []));
+   const watchStatus = useWorkWatchStatus();
+   let imageIndex = 0;
++  const middle=useMiddleTab()
+   return <>{posters.map(({ hit: { item: v }, group, index }) => {
+     const states = group.map(({pluginId, item}) => watchStatus(pluginId, item));
+     const status = states.includes("completed") ? "completed" : states.find(Boolean);
+@@ -33,10 +35,11 @@ function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; po
+     const badge = v.badge || (v.status === "finished" ? "已完结" : v.episodeCount ? `更新至${v.episodeCount}集` : "");
+     const plays = v.stats?.plays ?? v.stats?.hot;
+     const sources = new Set(group.map(h => h.pluginId)).size;
+-    return <button key={v.id} onClick={() => open(group)} style={{ order: index }}
++    return <button {...middle(pluginId,v)} key={v.id} onClick={() => open(group)} style={{ order: index }}
        className="legacy-search-poster relative w-full overflow-hidden text-left bg-s1 elev-1 pressable block rounded-(--r-sm)">
        <div className="relative aspect-[3/4] overflow-hidden bg-s2 rounded-(--r-sm)">
        <PosterCover key={cover} url={cover} title={v.title}/>
@@ -1333,6 +1451,12 @@ index 8a95893..ec22087 100644
        <WatchBadge status={status}/>
  
        {badge && <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-bold brand-grad elev-1">{badge}</span>}
+@@ -64,3 +67,5 @@ export default function SearchPosters({ groups, names, open, viewMode = "grid" }
+   });
+   return <div className={`legacy-search-grid refined-results-${viewMode}`}>{[...batches].map(([pluginId, posters]) => <SourcePosters key={pluginId} pluginId={pluginId} posters={posters} name={names[pluginId]} open={open}/>)}</div>;
+ }
++
++import {useMiddleTab} from '../plus/VideoTabs'
 diff --git a/src/plugins/client.ts b/src/plugins/client.ts
 index 380c685..b3b1ec5 100644
 --- a/src/plugins/client.ts
@@ -1369,10 +1493,11 @@ index 380c685..b3b1ec5 100644
      }
 diff --git a/src/plus/Cards.tsx b/src/plus/Cards.tsx
 new file mode 100644
-index 0000000..2628fe0
+index 0000000..7a11caa
 --- /dev/null
 +++ b/src/plus/Cards.tsx
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,78 @@
++import {visibleItems,useHideDrama} from '../plus/titleFilter'
 +import {Slot} from './Widgets'
 +import {useEffect,useMemo,useReducer,useState} from 'react'
 +import {pluginCommand,releaseMedia} from '../plugins/client'
@@ -1420,23 +1545,34 @@ index 0000000..2628fe0
 + const {options,registry}=usePlus(),d=present(item.publishedAt,Date.now(),parameter(registry,'dates'))
 + return <><Slot kind="badge">{m=>renderRule(m,item.durationSec)?<span className="p-date">{m.name} · </span>:null}</Slot><Slot kind="fresh">{m=>present(item.publishedAt,Date.now(),m.value).fresh?<span className="p-date">{m.name} · </span>:null}</Slot>{options.dates!==false&&d.text?<span className="p-date" title={d.title}>{d.fresh?'NEW · ':''}{d.text}</span>:null}</>
 +}
-+export function useFiltered(items:MediaItem[],enabled:boolean,onLimit?:(limit:boolean)=>void){
++export function useFiltered(input:MediaItem[],enabled:boolean,onLimit?:(limit:boolean)=>void){
++ const hide=useHideDrama(),items=useMemo(()=>visibleItems(input,hide),[input,hide])
 + const {registry,safe}=usePlus(),minutes=parameter(registry,'filter')
 + const [quick,Q]=useState('')
 + const preset=enabled&&!safe&&registry[quick]?.enabled?registry[quick].mod.value:0
 + useEffect(()=>{if(!preset)Q('')},[preset])
++ const [from,F]=useState(''),[until,U]=useState('')
 + const [when,W]=useState(0),[length,L]=useState(0),[order,O]=useState(0)
 + useEffect(()=>{onLimit?.(enabled&&!!(preset||when||length));return()=>onLimit?.(false)},[enabled,when,length,preset,onLimit])
 + const select=(opts:string[],value:number,set:(n:number)=>void)=><select value={value} onChange={e=>set(+e.target.value)}>{opts.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
 + const now=Date.now(),min=[0,new Date().setHours(0,0,0,0),now-7*86400000,now-30*86400000,new Date().setFullYear(new Date().getFullYear()-1)][when]
++ const start=from?new Date(from+'T00:00:00').getTime():0
++ const end=until?new Date(until+'T23:59:59.999').getTime():Infinity
++ const invalid=when===5&&start>end
 + const date=(v:MediaItem)=>present(v.publishedAt,now).ms||0
 + const filtered=useMemo(()=>{
 + if(!enabled||!(preset||when||length||order))return items
-+ const out=items.filter(v=>(!preset||(v.durationSec||0)>=preset*60)&&(!when||date(v)>=min)&&(!length||((v.durationSec||0)>0&&length===[300,900,minutes*60,Infinity].findIndex(s=>v.durationSec!<s)+1)))
++ const out=items.filter(v=>(!preset||(v.durationSec||0)>=preset*60)&&(when===5?(!from&&!until||date(v)>0&&date(v)>=start&&date(v)<=end):!when||date(v)>=min)&&(!length||((v.durationSec||0)>0&&length===[300,900,minutes*60,Infinity].findIndex(s=>v.durationSec!<s)+1)))
 + if(order)out.sort((a,b)=>order===1?date(b)-date(a):order===2?(b.durationSec||0)-(a.durationSec||0):(a.durationSec||Infinity)-(b.durationSec||Infinity))
 + return out
-+ },[items,enabled,when,length,order,minutes,preset])
-+ const bar=enabled?<div className="p-filter">{select(['全部日期','今天','近7天','近30天','近一年'],when,W)}{select(['全部时长','不足5分钟','5至15分钟','15至'+minutes+'分钟',minutes+'分钟以上'],length,L)}{select(['默认顺序','最新发布','长到短','短到长'],order,O)}<Slot kind="preset">{m=><button type="button" aria-pressed={quick===m.id} onClick={()=>Q(quick===m.id?'':m.id)}>{m.name}</button>}</Slot>已加载 {filtered.length} / {items.length}</div>:null
++ },[items,enabled,when,length,order,minutes,preset,from,until])
++ const bar=enabled?<div className="p-filter">{select(['全部日期','今天','近7天','近30天','近一年','自定义日期'],when,W)}
++ {when===5&&<>
++ <input type="date" aria-label="开始日期" value={from} onChange={e=>F(e.target.value)}/>至
++ <input type="date" aria-label="结束日期" value={until} onChange={e=>U(e.target.value)}/>
++ <button className="ps-reset" onClick={()=>{F('');U('');W(0)}}>清除日期</button>
++ {invalid&&<span role="alert">开始日期不能晚于结束日期</span>}
++ </>}{select(['全部时长','不足5分钟','5至15分钟','15至'+minutes+'分钟',minutes+'分钟以上'],length,L)}{select(['默认顺序','最新发布','长到短','短到长'],order,O)}<Slot kind="preset">{m=><button type="button" aria-pressed={quick===m.id} onClick={()=>Q(quick===m.id?'':m.id)}>{m.name}</button>}</Slot>已加载 {filtered.length} / {items.length}</div>:null
 + return {filtered,bar}
 +}
 diff --git a/src/plus/Dock.tsx b/src/plus/Dock.tsx
@@ -1601,11 +1737,13 @@ index 0000000..39c5139
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..191b79f
+index 0000000..ee72955
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,117 @@
 +import {rank,type useSpeed} from './speed'
++export {default as SpeedPage} from './SpeedPage'
++import {useHideDrama,hideDrama} from './titleFilter'
 +import {Slot} from './Widgets'
 +import {useEffect,useState} from 'react'
 +import {useStore} from '../store'
@@ -1618,7 +1756,12 @@ index 0000000..191b79f
 +import './plus.css'
 +export function Nav(){
 + const {options,zone}=usePlus()
++ const app=useStore(),selected=app.tab==='speed'&&!app.stack.length
 + return <>
++ <button className={selected?'win-nav-item is-selected':'win-nav-item'} aria-current={selected?'page':undefined} title="测速" onClick={()=>{set({panel:''});app.setTab('speed')}}>
++  <span className="win-nav-symbol"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6"/><circle cx="12" cy="14" r="1"/></svg></span>
++  <span className="win-nav-copy">测速</span>
++ </button>
 + {options.queue!==false&&<button className="win-nav-item" title="播放队列" onClick={()=>set({panel:'queue'})}><span className="win-nav-symbol">☷</span><span className="win-nav-copy">待看　{rows().length}</span></button>}
 + <button className="win-nav-item" title="模组中心" onClick={()=>set({panel:'mods'})}><span className="win-nav-symbol">⊞</span><span className="win-nav-copy">模组中心</span></button>
 + <button className="win-nav-item" title="增强设置" onClick={()=>set({panel:'settings'})}><span className="win-nav-symbol">✦</span><span className="win-nav-copy">增强设置</span></button></>
@@ -1645,7 +1788,7 @@ index 0000000..191b79f
 + const {library,sourceTags,plugins}=useHost(),app=useStore(),{options,zone,groups,registry}=usePlus()
 + const [pins,pin]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('plus.pins.'+zone)||'[]')}catch{return []}})
 + const recent=library.filter(l=>l.lastProgress).slice(0,parameter(registry,'home'))
-+ return <div className="p-home"><div className="p-line"><h1>片源导航</h1><button disabled={!plugins.length} onClick={speed.toggle}>{speed.button}</button><small role="status">{speed.summary}</small><button onClick={()=>choose('')}>返回分类</button></div>
++ return <div className="p-home"><div className="p-line"><h1>片源导航</h1>{speed.results.size>0&&<small>{speed.summary}</small>}<button onClick={()=>choose('')}>返回分类</button></div>
 + {!!recent.length&&<><h2>继续观看</h2><div className="p-line">{recent.map(l=><button key={l.pluginId+l.mediaId} onClick={()=>app.push({kind:'media',pluginId:l.pluginId,mediaId:l.mediaId})}>{l.item.title}</button>)}</div></>}
 + {options.queue!==false&&rows().length>0&&<><h2>我的待看 · {rows().length}</h2><div className="p-line">{rows().slice(0,4).map(e=><button key={e.id} onClick={()=>play(e)}>{e.title}</button>)}<button onClick={()=>set({panel:'queue'})}>查看全部 →</button></div></>}
 + <h2>选择片源</h2>
@@ -1660,10 +1803,12 @@ index 0000000..191b79f
 + </div>
 +}
 +function Settings(){
++ const hide=useHideDrama()
 + const app=useStore()
 + const {options,groups}=usePlus(),{plugins,prefs,setPrefs,library,sourceTags}=useHost()
 + const [pending,P]=useState<Partial<Record<Feature,boolean>>|null>(null)
 + return <>{options.zones===true&&<Zones/>}<p>共用原版资料 · {plugins.length} 个插件 · {sourceTags.length} 个标签 · {library.filter(l=>l.favorite).length} 个收藏</p><p>切换原版前请先退出增强版。</p><h3>增强模组</h3>
++ <label>屏蔽 AI 短剧（按标题）<input type="checkbox" checked={hide} onChange={e=>hideDrama(e.target.checked)}/></label>
 + <label>返回时小窗播放<input type="checkbox" checked={!!app.mini} onChange={e=>app.enableMini(e.target.checked)}/></label>
 + {(Object.keys(features) as Feature[]).filter(k=>k==='zones').map(k=><label key={k}>{features[k]}<input type="checkbox" checked={k==="zones"?options.zones===true:options[k]!==false} onChange={e=>{configure({...preferenceFlags(),[k]:e.target.checked});set({panel:'settings'})}}/></label>)}
 + <div className="p-line"><button onClick={()=>{app.enableMini(true);configure({})}}>恢复默认</button><button onClick={()=>{app.enableMini(false);configure(Object.fromEntries(Object.keys(features).map(k=>[k,false])))}}>暂停内置功能</button>
@@ -1712,6 +1857,99 @@ index 0000000..191b79f
 + window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true)
 + },[panel,options])
 + return <>{msg&&(app.tab!=="home"||top||panel)&&<div className="p-toast">{msg}</div>}{panel&&<aside className="p-drawer"><header><b>{panel==='mods'?'模组中心':panel==='settings'?'HGhub Plus · 增强设置':'播放队列'}</b><button onClick={()=>set({panel:''})}>关闭 ×</button></header>{panel==='mods'?<Manager/>:panel==='settings'?<Settings/>:<Queue/>}</aside>}</>
++}
+diff --git a/src/plus/SpeedPage.tsx b/src/plus/SpeedPage.tsx
+new file mode 100644
+index 0000000..d4f56d7
+--- /dev/null
++++ b/src/plus/SpeedPage.tsx
+@@ -0,0 +1,52 @@
++import {useState} from 'react'
++import {useHost} from '../plugins/HostContext'
++import {usePlus} from './state'
++import {scope,type Zone} from './core'
++import {rank,speedPool,useSpeed} from './speed'
++
++function pinsFor(zone:Zone):string[]{
++ try{
++  const data=JSON.parse(localStorage.getItem('plus.pins.'+zone)||'[]')
++  return Array.isArray(data)?data:[]
++ }catch{return []}
++}
++export default function SpeedPage(){
++ const {plugins,prefs,sources}=useHost()
++ const {zone,groups,options}=usePlus()
++ const pool=speedPool(plugins,!!prefs.mature)
++ const {results,count,partial,stopped,toggle,button}=useSpeed(pool,true)
++ const [reveal,show]=useState(false)
++ const visible=new Set(sources.map(p=>p.meta.id))
++ const hidden=pool.length-visible.size
++ const list=reveal?pool:pool.filter(p=>visible.has(p.meta.id))
++ const pins=(['normal','adult','sensitive'] as Zone[]).flatMap(z=>pinsFor(z).filter(id=>options.zones?scope(id,groups,true)===z:z===zone))
++ const pending=count!==null
++ const current=pending||stopped?partial:results
++ const ok=[...current.values()].filter(r=>r.ms!=null).length
++ const rows=rank(list,pins,pending?results:current)
++ const max=Math.max(1,...rows.map(p=>current.get(p.meta.id)?.ms||0))
++ return <section className="ps-page">
++  <header><h1>测速</h1><button disabled={!pool.length} onClick={toggle}>{button}</button></header>
++  <p>检测所有可用片源的列表响应，耗时包含插件处理时间。结果不代表视频带宽或播放流畅度。</p>
++  {!pool.length?<p>暂无可检测的片源。</p>:<>
++   <div className="ps-summary" role="status">
++    <strong>{pending?'测速中':stopped?'已停止':current.size?'测速完成':'准备测速'}</strong>
++    <span>已测 {current.size} / {pool.length}</span><span>有数据 {ok}</span><span>其他 {current.size-ok}</span>
++   </div>
++   <progress max={pool.length} value={current.size}/>
++   <div className="ps-note">置顶优先 · 其余按响应时间从短到长排列
++   {hidden>0&&<button onClick={()=>show(!reveal)}>{reveal?'只看当前分区':'显示其他分区（'+hidden+'）'}</button>}</div>
++   <table><thead><tr><th>顺序</th><th>片源</th><th>响应时间</th><th>检测结果</th></tr></thead>
++    <tbody>{rows.map((p,i)=>{
++     const id=p.meta.id,r=current.get(id),old=pending&&!r?results.get(id):undefined,value=r||old
++     return <tr key={id}>
++      <td>{pins.includes(id)?<span title="已置顶">★</span>:i+1}</td>
++      <td>{p.meta.name||id}</td>
++      <td>{value?.ms!=null?<><i style={{width:Math.round(value.ms/max*100)+'%'}}/>{value.ms} ms</>:'—'}</td>
++      <td data-ok={r?.ms!=null}>{r?.label||(old?'上次 · '+old.label:stopped?'未测':'等待中')}</td>
++     </tr>
++    })}</tbody>
++   </table>
++  </>}
++ </section>
++}
+diff --git a/src/plus/VideoTabs.tsx b/src/plus/VideoTabs.tsx
+new file mode 100644
+index 0000000..6530d0d
+--- /dev/null
++++ b/src/plus/VideoTabs.tsx
+@@ -0,0 +1,29 @@
++import {useStore} from '../store'
++import type {MouseEvent} from 'react'
++
++export function useMiddleTab(){
++ const app=useStore()
++ return (pluginId:string|undefined,item:{id:string,title:string})=>({
++  onMouseDown:(e:MouseEvent)=>{if(e.button===1&&pluginId)e.preventDefault()},
++  onAuxClick:(e:MouseEvent)=>{
++   if(e.button!==1||!pluginId)return
++   e.preventDefault();e.stopPropagation()
++   app.openVideoTab(pluginId,item.id,item.title)
++  }
++ })
++}
++export function VideoTabs(){
++ const app=useStore()
++ const current=app.dock||app.stack.at(-1)
++ if(!app.videoTabs.length||app.tab==='home'&&!current)return null
++ return <nav className="pv-tabs" aria-label="播放标签">
++  <button onClick={()=>{if(current?.kind==='media'&&!app.dock&&!app.minimize())app.pop()}}>浏览列表</button>
++  <button aria-pressed={app.mini} title="返回列表时小窗播放" onClick={()=>app.enableMini(!app.mini)}>小窗：{app.mini?'开':'关'}</button>
++  {app.videoTabs.map(t=><div key={t.key} data-current={current?.key===t.key}
++    onMouseDown={e=>{if(e.button===1)e.preventDefault()}}
++    onAuxClick={e=>{if(e.button===1)app.closeVideoTab(t.key)}}>
++   <button title={t.title} onClick={()=>app.selectVideoTab(t)}>{current?.key===t.key?'▶  ':''}{t.title}</button>
++   <button aria-label={'关闭标签 '+t.title} onClick={()=>app.closeVideoTab(t.key)}>×</button>
++  </div>)}
++ </nav>
 +}
 diff --git a/src/plus/Viewport.tsx b/src/plus/Viewport.tsx
 new file mode 100644
@@ -1897,11 +2135,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..f24181f
+index 0000000..688fab7
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.3.7'
++export const hostVersion='0.3.8'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -2014,10 +2252,10 @@ index 0000000..f24181f
 +export function renderRule(m:Mod,seconds?:number){return m.kind==='badge'&&seconds&&seconds>=m.value?m.name:''}
 diff --git a/src/plus/plus.css b/src/plus/plus.css
 new file mode 100644
-index 0000000..6abd0bc
+index 0000000..f2626d1
 --- /dev/null
 +++ b/src/plus/plus.css
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,80 @@
 +.p-landing{height:100%;display:grid;place-items:center;color:inherit}
 +.p-center{display:grid;justify-items:center;margin-top:-5vh;gap:14px}
 +.p-center svg{opacity:.36}
@@ -2075,6 +2313,29 @@ index 0000000..6abd0bc
 +.pm-tools button:hover{background:#324255;color:#8addff}
 +.pm-tools button:last-child{font-size:21px}
 +.pm-tools button:last-child:hover{background:#a3303b;color:white}
++.ps-page{height:100%;overflow:auto;padding:28px clamp(18px,4vw,64px);max-width:1180px;margin:auto;font-size:14px;font-variant-numeric:tabular-nums}
++.ps-page header,.ps-summary,.ps-note{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
++.ps-page h1{font-size:26px;font-weight:650}
++.ps-page p,.ps-note,.ps-page th{font-size:13px;opacity:.78;margin:10px 0 20px}
++.ps-page button,.p-filter .ps-reset{border-radius:8px;padding:8px 16px;background:#63ccfa;color:#0d2537;cursor:pointer;font-weight:600}
++.ps-page button:hover{filter:brightness(1.1)}
++.ps-summary{justify-content:start;gap:22px}
++.ps-page progress{width:100%;height:6px;accent-color:#38bdf8}
++.ps-page table{width:100%;text-align:left;border-collapse:collapse}
++.ps-page :is(td,th){padding:12px 8px;border-bottom:1px solid #8395a52b}
++.ps-page td:nth-child(2){width:36%;overflow-wrap:anywhere}
++.ps-page td:nth-child(3){position:relative;isolation:isolate;width:28%;white-space:nowrap}
++.ps-page td i{position:absolute;left:0;top:20%;height:60%;border-radius:5px;z-index:-1;background:#38bdf826}
++.ps-page td span{color:#e7ae40}
++.ps-page td[data-ok=true]{color:#23b58e}
++.ps-page td[data-ok=false]{opacity:.75}
++.p-filter input[type=date]{color-scheme:dark;background:#262c35;color:#e3edf9;border-radius:8px;padding:6px 9px;font-size:13px}
++.p-filter .ps-reset{color:inherit;background:#8796a51f;padding:7px 10px}
++.pv-tabs{display:flex;flex-shrink:0;overflow-x:auto;align-items:stretch;gap:4px;padding:5px 12px 0;background:#8494a513;scrollbar-width:thin}
++.pv-tabs>div,.pv-tabs>button{display:flex;flex:none;align-items:center;background:#8797a617;border-radius:9px 9px 0 0;padding:0 5px}
++.pv-tabs button{font-size:13px;max-width:205px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px;cursor:pointer}
++.pv-tabs>div[data-current=true]{background:#3fbaff24;box-shadow:inset 0 2px #57cafa}
++.pv-tabs button:hover{background:#839ab12a}
 diff --git a/src/plus/runtime.ts b/src/plus/runtime.ts
 new file mode 100644
 index 0000000..ed044aa
@@ -2134,10 +2395,10 @@ index 0000000..897a5d2
 +}
 diff --git a/src/plus/speed.ts b/src/plus/speed.ts
 new file mode 100644
-index 0000000..2f88086
+index 0000000..7ebfa5d
 --- /dev/null
 +++ b/src/plus/speed.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,103 @@
 +import {useEffect,useRef,useState} from 'react'
 +import {pluginCommand,type InstalledPlugin} from '../plugins/client'
 +import type {Category,Page,Section} from '../plugins/protocol'
@@ -2184,7 +2445,7 @@ index 0000000..2f88086
 + catch(e){return {label:['AUTH_REQUIRED','AUTH_EXPIRED'].includes((e as {code?:string})?.code||'')?'需登录':'请求失败'}}
 + finally{clearTimeout(timer);signal.removeEventListener('abort',stop)}
 +}
-+export async function runSpeed(sources:InstalledPlugin[],signal:AbortSignal,progress:(n:number)=>void,call:Call=pluginCommand,timeout=8000){
++export async function runSpeed(sources:InstalledPlugin[],signal:AbortSignal,progress:(n:number,results:Results)=>void,call:Call=pluginCommand,timeout=8000){
 + const results:Results=new Map()
 + const queue=[...new Map(sources.map(p=>[p.meta.id,p])).values()]
 + async function worker(){
@@ -2194,7 +2455,7 @@ index 0000000..2f88086
 +   const r=await measure(p,signal,call,timeout)
 +   if(signal.aborted)return
 +   results.set(p.meta.id,r)
-+   progress(results.size)
++   progress(results.size,results)
 +  }
 + }
 + await Promise.all([worker(),worker(),worker()])
@@ -2212,21 +2473,24 @@ index 0000000..2f88086
 +export function speedPool(plugins:InstalledPlugin[],mature:boolean){
 + return plugins.filter(p=>p.enabled&&p.meta.kind!=='resolver'&&['ready','unloaded'].includes(p.status)&&(mature||!p.meta.mature))
 +}
-+export function useSpeed(sources:InstalledPlugin[]){
++export function useSpeed(sources:InstalledPlugin[],auto=false){
 + const signature=JSON.stringify(sources.map(p=>[p.meta.id,p.revision]))
 + const saved=()=>previous?.signature===signature?previous.results:new Map<string,Result>()
 + const [results,update]=useState<Results>(saved),[count,setCount]=useState<number|null>(null)
++ const [partial,show]=useState<Results>(new Map())
++ const [stopped,stop]=useState(false)
 + const running=useRef<AbortController|null>(null)
 +
 + useEffect(()=>{
-+  update(saved());setCount(null)
-+  return ()=>{running.current?.abort();running.current=null}
-+ },[signature])
++  update(saved());setCount(null);stop(false);show(new Map())
++  const timer=auto&&sources.length?window.setTimeout(()=>{if(!running.current)void toggle()},0):undefined
++  return ()=>{clearTimeout(timer);running.current?.abort();running.current=null}
++ },[signature,auto])
 + async function toggle(){
-+  if(running.current){running.current.abort();running.current=null;setCount(null);return}
++  if(running.current){running.current.abort();running.current=null;setCount(null);stop(true);return}
 +  const job=new AbortController()
-+  running.current=job;setCount(0)
-+  const next=await runSpeed(sources,job.signal,setCount)
++  running.current=job;setCount(0);stop(false);show(new Map())
++  const next=await runSpeed(sources,job.signal,(n,map)=>{setCount(n);show(new Map(map))})
 +  if(job.signal.aborted)return
 +  previous={signature,results:next};update(next);setCount(null);running.current=null
 + }
@@ -2235,7 +2499,7 @@ index 0000000..2f88086
 +  const r=results.get(id)
 +  return r?.ms!=null?r.ms+' ms · 有数据':r?.label
 + }
-+ return {results,toggle,label,button:count!==null?'停止测速 '+count+'/'+sources.length:results.size?'重新测速':'全体测速',
++ return {results,toggle,label,count,partial,stopped,button:count!==null?'停止测速 '+count+'/'+sources.length:results.size||stopped?'重新测速':'全体测速',
 +  summary:count!==null?'检测中，完成后统一排序':results.size?ok+'/'+results.size+' 个片源返回数据':'跨分区检测 '+sources.length+' 个片源的列表，不下载视频'}
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
@@ -2372,11 +2636,44 @@ index 0000000..e85ab7b
 + set({registry,options:optionsFor(registry,state.safe,flags),errors})
 + tell(errors[0])
 +}
+diff --git a/src/plus/titleFilter.ts b/src/plus/titleFilter.ts
+new file mode 100644
+index 0000000..aaa0a07
+--- /dev/null
++++ b/src/plus/titleFilter.ts
+@@ -0,0 +1,18 @@
++import {useSyncExternalStore} from 'react'
++const key='plus.hideAiDrama'
++let enabled=false
++try{enabled=localStorage.getItem(key)==='1'}catch{}
++const listeners=new Set<()=>void>()
++function subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn)}}
++export function hideDrama(value:boolean){
++ enabled=value
++ try{localStorage.setItem(key,value?'1':'0')}catch{}
++ listeners.forEach(fn=>fn())
++}
++export function useHideDrama(){return useSyncExternalStore(subscribe,()=>enabled)}
++export function aiDrama(title:string){
++ return /(?:^|[^a-z])ai短[剧劇]/i.test(title.normalize('NFKC').replace(/ai[\s·_\-:：【】\[\]()]*短\s*([剧劇])/gi,'AI短$1'))
++}
++export function visibleItems<T extends {title:string}>(items:T[],hide:boolean){
++ return hide?items.filter(item=>!aiDrama(item.title)):items
++}
 diff --git a/src/store.tsx b/src/store.tsx
-index d601386..19d7652 100644
+index d601386..233b337 100644
 --- a/src/store.tsx
 +++ b/src/store.tsx
-@@ -22,9 +22,16 @@ function useApplication() {
+@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
+ import { platform } from "./environment";
+ import { setMobileImmersive, setSystemBarColor } from "./systemBars";
+ import type { SourceStart } from "./plugins/sourceMatching";
+-export type Tab = "home" | "category" | "search" | "profile";
++export type Tab = "home" | "speed" | "category" | "search" | "profile";
+ export type Theme = "dark" | "light";
+ export type ThemePref = Theme | "system";
+ export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "settings" } | { kind: "media"; pluginId: string; mediaId: string; start?: SourceStart } | { kind: "section"; pluginId: string; sectionId: string; title?: string } | { kind: "live"; pluginId: string } | { kind: "articles"; pluginId: string } | { kind: "article"; pluginId: string; articleId: string } | { kind: "feed"; pluginId: string } | { kind: "recommendations"; pluginId: string };
+@@ -22,9 +22,18 @@ function useApplication() {
    const [startPage, setStartPage] = useState<Tab>(() => { const value = read<string>("hpp.startPage", "home"); return ["home", "search", "category", "profile"].includes(value) ? value as Tab : "home"; });
    const [cardColumns, setCardColumns] = useState<number>(() => { const value = read<number>("hpp.cardColumns", 0); return [4, 5, 6, 7, 8].includes(value) ? value : 0; });
    const [tabIcons, setTabIcons] = useState(() => read<boolean>("hpp.tabIcons", false) === true);
@@ -2384,6 +2681,8 @@ index d601386..19d7652 100644
 +  const [tab, setTabRaw] = useState<Tab>("home"), [stack, setStack] = useState<Page[]>([]);
    const [muteOnStartup, setMuteOnStartup] = useState(() => read<boolean>("hpp.startMuted", true) !== false);
    const [volume, setVolume] = useState(() => { const v = read("hpp.volume", 0.7); return typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.7; });
++  type VideoTab=Extract<Page,{kind:"media"}>&{title:string}
++  const [videoTabs,setVideoTabs]=useState<VideoTab[]>([])
 +  const [dock,setDock]=useState<Extract<Page,{kind:"media"}>>()
 +  const [mini,setMini]=useState(()=>read<boolean>("plus.mini",true)!==false)
 +  const enableMini=(enabled:boolean)=>{
@@ -2394,13 +2693,13 @@ index d601386..19d7652 100644
    const [watching, setWatching] = useState(false);
    const [muted, setMuted] = useState(muteOnStartup);
    const [theater, setTheater] = useState(false), [fs, setFs] = useState(false), [clean, setClean] = useState(false);
-@@ -51,11 +58,20 @@ function useApplication() {
+@@ -51,11 +60,38 @@ function useApplication() {
    }, [startPage, cardColumns, tabIcons]);
    useEffect(() => { void invoke<{strict_security:boolean}>("app_boot").then(v => { setStrict(v.strict_security); setSecurityReady(true); }).catch(() => setError("无法读取网络设置")); }, []);
    const setStrictSecurity = useCallback(async (strict: boolean) => { setPending(true); try { setStrict(await invoke<boolean>("security_set", { strict })); } finally { setPending(false); } }, []);
 -  const setTab = useCallback((tab: Tab) => { setTabRaw(tab); setStack([]); }, []);
 -  const push = useCallback((p: PageInput) => setStack(old => [...old, { ...p, key: crypto.randomUUID() }]), []);
-+  const setTab = useCallback((tab: Tab) => { if(tab==="home")setDock(undefined);setTabRaw(tab); setStack([]); }, []);
++  const setTab = useCallback((tab: Tab) => { if(tab==="home"){setDock(undefined);setVideoTabs([])}setTabRaw(tab); setStack([]); }, []);
 +  const push = useCallback((p: PageInput) => {
 +    if(["media","feed","live","article"].includes(p.kind)) setDock(undefined)
 +    setStack(old => [...old, { ...p, key: crypto.randomUUID() }])
@@ -2414,7 +2713,25 @@ index d601386..19d7652 100644
 +    setDock(page);pop();return true
 +  }
 +  const expand=()=>{if(dock){setStack(old=>[...old,dock]);setDock(undefined)}}
-+  return { dock,setDock,mini,enableMini,minimize,expand,watching, setWatching, platform, theme, themePref, setTheme: setThemePref, startPage, setStartPage, cardColumns, setCardColumns, tabIcons, setTabIcons, tab, setTab, stack, push, replace, pop, muteOnStartup, setMuteOnStartup, volume, setVolume, muted, setMuted, theater, setTheater, fs, setFs, clean, setClean, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, error };
++  const selectVideoTab=(t:VideoTab)=>{
++    if(dock?.key===t.key){expand();return}
++    const top=stack.at(-1)
++    if(top?.key===t.key)return
++    if(top?.kind==="media"){setStack(old=>[...old.slice(0,-1),t]);setDock(undefined)}
++    else {setDock(undefined);setStack(old=>[...old,t])}
++  }
++  const openVideoTab=(pluginId:string,mediaId:string,title:string)=>{
++    const existing=videoTabs.find(t=>t.pluginId===pluginId&&t.mediaId===mediaId)
++    if(existing)return
++    const t:VideoTab={kind:"media",pluginId,mediaId,title,key:crypto.randomUUID()}
++    setVideoTabs(old=>old.some(v=>v.pluginId===pluginId&&v.mediaId===mediaId)?old:[...old,t])
++  }
++  const closeVideoTab=(key:string)=>{
++    if(dock?.key===key)setDock(undefined)
++    if(stack.at(-1)?.key===key)pop()
++    setVideoTabs(old=>old.filter(t=>t.key!==key))
++  }
++  return { videoTabs,setVideoTabs,selectVideoTab,openVideoTab,closeVideoTab,dock,setDock,mini,enableMini,minimize,expand,watching, setWatching, platform, theme, themePref, setTheme: setThemePref, startPage, setStartPage, cardColumns, setCardColumns, tabIcons, setTabIcons, tab, setTab, stack, push, replace, pop, muteOnStartup, setMuteOnStartup, volume, setVolume, muted, setMuted, theater, setTheater, fs, setFs, clean, setClean, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, error };
  }
  const Context = createContext<ReturnType<typeof useApplication>>(null!);
  export const useStore = () => useContext(Context);
@@ -2443,10 +2760,10 @@ index a30e27d..a213cde 100644
          e.preventDefault();
 diff --git a/tests/plus/dock.mjs b/tests/plus/dock.mjs
 new file mode 100644
-index 0000000..98a9335
+index 0000000..db506e0
 --- /dev/null
 +++ b/tests/plus/dock.mjs
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,104 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -2461,13 +2778,13 @@ index 0000000..98a9335
 + createRoot(document.querySelector('#root')).render(<AppProvider><Probe/></AppProvider>)
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env.PROD':'true'},write:false,bundle:true,plugins:[{name:'fixture',setup(b){
 + b.onResolve({filter:/.*/},a=>{
-+  if(!/(App|store)\.tsx$/.test(a.importer)||a.path==='react/jsx-runtime'||a.path==='react'||['./store','./plus/Dock'].includes(a.path))return
++  if(!/(App|store)\.tsx$/.test(a.importer)||a.path==='react/jsx-runtime'||a.path==='react'||['./store','./plus/Dock','./plus/VideoTabs'].includes(a.path))return
 +  return {path:a.path,namespace:'fixture'}
 + })
 + b.onLoad({filter:/.*/,namespace:'fixture'},a=>({resolveDir:process.cwd(),loader:'tsx',contents:`
 + const empty=()=>null
 + export const platform='windows',isMobile=false,invoke=async()=>({}),setSystemBarColor=invoke,setMobileImmersive=invoke,addPluginListener=empty,
-+ Home=empty,Panel=empty,usePlus=()=>({}),HostProvider=p=>p.children,useHost=()=>({sources:[{meta:{id:'demo'}}]}),pendingUpdates=()=>[],
++ Home=empty,SpeedPage=empty,Panel=empty,usePlus=()=>({}),HostProvider=p=>p.children,useHost=()=>({sources:[{meta:{id:'demo'}}]}),pendingUpdates=()=>[],
 + DesktopRail=empty,DesktopTitleBar=empty,runBack=empty,PluginSearch=()=> <input/>,ArticleList=empty,BrowseFrame=empty,PluginRecommendations=empty,
 + PluginCategory=()=> <div id="list" style={{height:300,overflow:'auto'}}><div style={{height:3000}}/></div>,
 + IHome=empty,IHomeF=empty,ISearch=empty,IGrid=empty,IGridF=empty,IUser=empty,IUserF=empty
@@ -2521,6 +2838,31 @@ index 0000000..98a9335
 + await p.evaluate(()=>app.minimize())
 + await p.getByLabel('关闭小窗').click()
 + await p.waitForFunction(()=>!document.querySelector('video'))
++ await p.evaluate(()=>app.openVideoTab('demo','one','Tab one'))
++ await p.evaluate(()=>app.openVideoTab('demo','two','Tab two'))
++ await p.evaluate(()=>app.openVideoTab('demo','one','Tab one'))
++ await p.waitForSelector('.pv-tabs')
++ assert.equal(await p.locator('.pv-tabs>div').count(),2)
++ assert.equal(await p.locator('video').count(),0)
++ assert.equal(await mini.count(),0)
++ await p.getByTitle('Tab one').click()
++ await p.waitForSelector('#one')
++ assert.equal(await mini.count(),0)
++ await p.getByTitle('Tab two').click()
++ await p.waitForSelector('#two')
++ assert.equal(await p.locator('video').count(),1)
++ await p.getByText('小窗：开').click()
++ await p.getByText('浏览列表').click()
++ await p.waitForFunction(()=>!document.querySelector('video'))
++ assert.equal(await p.locator('.pv-tabs>div').count(),2)
++ await p.getByTitle('Tab one').click()
++ await p.getByText('小窗：关').click()
++ await p.getByText('浏览列表').click()
++ await mini.waitFor()
++ await p.getByTitle('Tab one').click({button:'middle'})
++ await mini.waitFor({state:'detached'})
++ assert.equal(await p.locator('.pv-tabs>div').count(),1)
++ console.log('Background tabs, single player, switching, mini opt-in/out and middle close passed')
 + await p.evaluate(()=>{app.enableMini(false);app.push({kind:'media',pluginId:'demo',mediaId:'third'})})
 + await p.waitForSelector('#third')
 + assert.equal(await p.evaluate(()=>app.minimize()),false)
@@ -2717,10 +3059,10 @@ index 0000000..5421d16
 +assert.equal(scaleFor(1920,1080,90),1080/1920)
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..e4d3079
+index 0000000..cbf5168
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,356 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -2732,7 +3074,8 @@ index 0000000..e4d3079
 + import {seekKey} from './src/plus/seekKey'
 + window.seekKey=seekKey
 + import {runSpeed,useSpeed,speedPool} from './src/plus/speed'
-+ import {Panel,Nav,Home,Sources} from './src/plus/Panel'
++ import {hideDrama} from './src/plus/titleFilter'
++ import {Panel,Nav,Home,SpeedPage,Sources} from './src/plus/Panel'
 + import {useViewport} from './src/plus/Viewport'
 + import {useRef} from 'react'
 + import * as q from './src/plus/state'
@@ -2753,7 +3096,9 @@ index 0000000..e4d3079
 +  const pool=speedPool(demo,true),speed=useSpeed(pool)
 +  return <Sources sources={pool.slice(0,5)} speed={speed} choose={()=>{}}/>
 + }
-+ window.speedDemo=()=>root.render(<SpeedDemo/>)
++ window.speedDemo=()=>{window.testHost.plugins=demo;window.testHost.sources=demo.slice(0,5);window.testHost.prefs={mature:true};root.render(<SpeedPage/>)}
++ window.useTitles=hideDrama
++ window.dateDemo=()=>root.render(<MediaCards filter pluginId="demo" open={()=>{}} items={['AI短剧','【ＡＩ】短劇','普通短剧','AI课堂','未知日期'].map((title,i)=>({title,id:String(i),publishedAt:i===4?undefined:new Date(2020,0,i+1,23,59,59,999).getTime()}))}/>)
 + window.timeoutTest=async()=>{
 +  let cancel=0
 +  const r=await runSpeed(demo.slice(0,1),new AbortController().signal,()=>{},async a=>{if(a==='cancel'){cancel++;return}return new Promise(()=>{})},20)
@@ -2765,7 +3110,7 @@ index 0000000..e4d3079
 + b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:`
 + const host=window.testHost??{library:[],sourceTags:[],plugins:[],sources:[],watchMetadata:{},observeWatchMetadata(){}}
 + window.testHost=host
-+ export const libraryKey=JSON.stringify,useHost=()=>host,useStore=()=>({stack:[],push(){},replace(){}})
++ export const libraryKey=JSON.stringify,useHost=()=>host,useStore=()=>({stack:[],push(){},replace(){},openVideoTab:(id,key)=>window.middle=[id,key]})
 + window.batches=[];window.freed=[]
 + export async function pluginCommand(_,params){
 + if(_==='cancel')return
@@ -2835,15 +3180,36 @@ index 0000000..e4d3079
 + assert.deepEqual(times,[60,88])
 + console.log('Search Q toggle in both layouts and seek regressions passed')
 + await probe.evaluate(()=>{window.calls=[];window.peak=window.busy=0;window.testHost.plugins=[{}];localStorage.setItem('plus.pins.normal','["pin"]');speedDemo()})
-+ const start=probe.getByText('全体测速',{exact:true})
-+ await start.click({timeout:3000})
-+ await probe.getByText('4/6 个片源返回数据').waitFor({timeout:3000})
-+ assert.deepEqual(await probe.locator('.p-grid b').allTextContents(),['pin','fast','slow','empty','login'])
++ await probe.getByText('测速完成').waitFor({timeout:3000})
++ assert.ok(await probe.getByText('有数据 4').isVisible())
++ assert.deepEqual(await probe.locator('.ps-page tbody td:nth-child(2)').allTextContents(),['pin','fast','slow','empty','login'])
 + assert.deepEqual(await probe.evaluate(()=>[peak,calls.length,calls.find(c=>c[0]==='hiddenZone')[1]]),[3,6,'live.listChannels'])
 + assert.deepEqual(await probe.evaluate(()=>timeoutTest()),[1,'超时'])
 + await probe.getByText('重新测速').click()
 + await probe.getByText(/停止测速/).click({timeout:1500})
 + assert.ok(await probe.getByText('重新测速').isVisible())
++ await probe.evaluate(()=>dateDemo())
++ const date=probe.locator('.p-filter select').first()
++ await date.selectOption({label:'自定义日期'},{timeout:3000})
++ const from=probe.getByLabel('开始日期'),to=probe.getByLabel('结束日期')
++ const titles=()=>probe.locator('.hpp-media-card strong').allTextContents()
++ await from.fill('2020-01-03')
++ assert.deepEqual(await titles(),['普通短剧','AI课堂'])
++ await to.fill('2020-01-03')
++ assert.deepEqual(await titles(),['普通短剧'])
++ await from.fill('2020-01-04')
++ assert.ok(await probe.getByRole('alert').isVisible())
++ await from.fill('')
++ assert.equal((await titles()).length,3)
++ await probe.getByText('清除日期').click()
++ await probe.evaluate(()=>useTitles(true))
++ await probe.waitForFunction(()=>document.querySelectorAll('.hpp-media-card').length===3)
++ assert.deepEqual(await titles(),['普通短剧','AI课堂','未知日期'])
++ await probe.locator('.hpp-media-card').first().click({button:'middle'})
++ assert.deepEqual(await probe.evaluate(()=>window.middle),['demo','2'])
++ await probe.evaluate(()=>useTitles(false))
++ await probe.waitForFunction(()=>document.querySelectorAll('.hpp-media-card').length===5)
++ console.log('Custom date limits, inclusive end, title filtering, reset and middle click passed')
 + console.log('Batch speed: cross-zone, concurrency, pins, latency, empty, auth, live, timeout and stop passed')
 +}finally{await probe.close()}
 +const page=await browser.newPage()

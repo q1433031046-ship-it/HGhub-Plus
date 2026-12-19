@@ -1,6 +1,6 @@
-# HGhub Plus v0.3.7
+# HGhub Plus v0.3.8
 
-**[Download Windows x64 ZIP · v0.3.7](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.7/HGhub-Plus-0.3.7-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.3.8](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.8/HGhub-Plus-0.3.8-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
@@ -12,7 +12,7 @@ Unofficial Windows x64 companion build for HGhub 0.0.11. No content providers, s
 
 Back up your profile and close the original client first. Extract the archive to a separate folder. WebView2 is required. Run HGhub Plus.exe. The executable is unsigned. Both clients share local data including favorites and progress. Never run them concurrently. Existing sources are local to your profile. Remove only the directory to uninstall.
 
-Use the batch check in Categories to time enabled source lists across zones. Pinned sources stay first. List response times do not indicate streaming speed or playable video.
+Open Speed in the sidebar for automatic list checks and ranked results. Choose custom dates, optionally hide titles marked as AI short dramas, and middle-click covers to add background tabs without starting playback. Mini player behavior is independently configurable.
 
 Go back during playback to keep watching in a floating player. Drag the video to move, drag the upper left corner to resize and double-click to restore. Home closes the player. Arrow keys seek +3s / −5s. Open the original page from details or playback when available.
 
