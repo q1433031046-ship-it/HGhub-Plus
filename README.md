@@ -1,12 +1,23 @@
-# HGhub Plus v0.3.8
+# HGhub Plus v0.4.0
 
-**[直接下载 Windows 64 位 · v0.3.8（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.8/HGhub-Plus-0.3.8-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.3.8) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.4.0（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.4.0/HGhub-Plus-0.4.0-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.4.0) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.3.8-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.4.0-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.4.0 使用指南
+
+- 按 E 打开或收起待看。新建并选定列表后，封面 Q 和详情页默认加入当前列表。可切换名称或海报视图，查看来源、已记录的进度和右下角延迟。用 ↑ ↓ 选择、回车播放，中键点标题或点「＋标签」在后台打开。
+- 进入「测速」后开始全体检测。首次进入默认开启每 5 分钟复测，可随时关闭。可用网络备注区分节点，本机保留最近 30 次结果。毫秒数反映列表响应时间，播放页的 KB/s 或 MB/s 显示当前会话的接收速率。
+- 切换页面时短暂保留分类和搜索，最近 3 个打开过的播放标签保留播放器。后台标签暂停播放，回首页会清空标签。失效的播放地址可能需要重新加载。
+- 短按左右键后退 5 秒、前进 3 秒。长按任一方向临时加速，默认 3 倍，可在增强设置中调整。上下键调音量。画面菜单增加水平镜像，增强缓冲条对比度并调大 HLS 前向缓冲目标。
+- 播放页增加直连文件下载。需系统支持文件保存窗口，请仅保存有权下载的内容。分段流不支持，切换影片会中止下载。
+- 设置可开启启动时检查及空闲时自动安装插件更新。插件中心可单独暂停，已有上一版备份时可一键回退并暂停。自动安装会运行第三方代码，请只启用可信来源。
+
+## 常用操作
 
 - 左侧「测速」进入后自动检测，逐条显示响应时间和状态。置顶优先，其余按有效列表返回耗时排序。跨分区检测，其他分区的片源名称默认收起。列表耗时不代表视频带宽。
 - 在已有日期筛选的列表选择「自定义日期」。支持只填一端或选择任意起止日期，包含结束当天。仅筛选已加载且提供发布时间的条目。
@@ -22,7 +33,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.3.8** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.4.0** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 
@@ -71,7 +82,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 ## 共享资料
 
-两个入口共用 com.hghub.player 下的片源、收藏、进度和有效登录状态。修改和删除会相互影响。**不要双开**。增强版启动时检查 HGhub.exe，原版没有反向保护。增强设置和队列使用 plus.* 独立键。增强版采用手动插件更新。不会保证站点登录长久有效或内容可播放。
+两个入口共用 com.hghub.player 下的片源、收藏、进度和有效登录状态。修改和删除会相互影响。**不要双开**。增强版启动时检查 HGhub.exe，原版没有反向保护。增强设置和队列使用 plus.* 独立键。全新资料默认关闭自动检查和安装，开启后沿用本机偏好，同一地址的启动检查至少间隔 24 小时。不会保证站点登录长久有效或内容可播放。
 
 ## 模组 API 1 / 2
 

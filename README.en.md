@@ -1,10 +1,14 @@
-# HGhub Plus v0.3.8
+# HGhub Plus v0.4.0
 
-**[Download Windows x64 ZIP · v0.3.8](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.8/HGhub-Plus-0.3.8-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.4.0](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.4.0/HGhub-Plus-0.4.0-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Press E for watchlists. Choose a list, use Q to add or remove, and highlight an entry with the arrow keys and press Enter to play. The queue shows recent list latency. Opening Speed enables five-minute polling on first use. Disable polling there, add a network label or clear the last 30 runs. The player displays session throughput, supports horizontal mirroring and can save supported direct files where permitted. Hold either horizontal arrow for a temporary speed boost, and use up/down for volume.
+
+Plugin startup checks and automatic installation are optional. Only trust verified sources. Updates can run third-party code. Pause individual plugins or restore a previous snapshot when available. Rollback pauses automatic updates for that plugin.
 
 Check for Plus releases manually in Settings → About. The upstream version is shown separately.
 

@@ -72,6 +72,8 @@ try{
   RequireSuccess 'mini player'
   node tests/plus/playback.mjs
   RequireSuccess 'playback retry'
+  node tests/plus/controls.mjs
+  RequireSuccess 'player controls'
   pnpm app:build --no-bundle
   RequireSuccess 'host build'
   cargo test --locked --release --manifest-path src-tauri/Cargo.toml
