@@ -1,6 +1,6 @@
-# HGhub Plus v0.3.6
+# HGhub Plus v0.3.7
 
-**[Download Windows x64 ZIP · v0.3.6](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.6/HGhub-Plus-0.3.6-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.3.7](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.7/HGhub-Plus-0.3.7-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
@@ -11,6 +11,8 @@ Check for Plus releases manually in Settings → About. The upstream version is 
 Unofficial Windows x64 companion build for HGhub 0.0.11. No content providers, subscription lists or user profiles are bundled. This distribution includes a source patch against the pinned upstream revision. See [NOTICE](NOTICE.md), [license](LICENSE), [disclaimer](DISCLAIMER.md) and [mod format](MODS.md).
 
 Back up your profile and close the original client first. Extract the archive to a separate folder. WebView2 is required. Run HGhub Plus.exe. The executable is unsigned. Both clients share local data including favorites and progress. Never run them concurrently. Existing sources are local to your profile. Remove only the directory to uninstall.
+
+Use the batch check in Categories to time enabled source lists across zones. Pinned sources stay first. List response times do not indicate streaming speed or playable video.
 
 Go back during playback to keep watching in a floating player. Drag the video to move, drag the upper left corner to resize and double-click to restore. Home closes the player. Arrow keys seek +3s / −5s. Open the original page from details or playback when available.
 

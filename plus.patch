@@ -388,7 +388,7 @@ index 0000000..5c498f5
 +    versions
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..89b9d11 100644
+index 5b5d679..f25eeae 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -397,7 +397,7 @@ index 5b5d679..89b9d11 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.3.6",
++  "version": "0.3.7",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -783,19 +783,20 @@ index ec04383..b3e91df 100644
        setRelease(result);
        setMessage(result ? result.available ? `发现新版本 ${result.tag}` : `暂无更新 · 最新发布 ${result.tag}` : "暂无正式发布版本");
 diff --git a/src/plugins/BrowsePages.tsx b/src/plugins/BrowsePages.tsx
-index 4cf907b..f17296a 100644
+index 4cf907b..2f4ac0e 100644
 --- a/src/plugins/BrowsePages.tsx
 +++ b/src/plugins/BrowsePages.tsx
-@@ -4,6 +4,8 @@ import { useHost } from "./HostContext";
+@@ -4,6 +4,9 @@ import { useHost } from "./HostContext";
  import { pluginError, type InstalledPlugin } from "./client";
  import { usePluginRequests } from "./usePluginRequests";
  import type { Category, Filter, FilterOption, MediaItem, Page, Section } from "./protocol";
++import {useSpeed,rank,speedPool} from '../plus/speed'
 +import {Sources} from '../plus/Panel'
 +import {usePlus} from '../plus/state'
  import MediaCards, {MediaRow} from "./MediaCards";
  import type { OpenSection } from "./SectionPage";
  import { mergeSearch, type SearchHit } from "./searchModel";
-@@ -45,8 +47,9 @@ export function FilterControls({filters,values,change}:{filters:Filter[];values:
+@@ -45,8 +48,9 @@ export function FilterControls({filters,values,change}:{filters:Filter[];values:
    return <div className="hpp-filters browse-filters">{filters.map(f=><fieldset key={f.id}><legend>{f.label}</legend>{f.options.map(o=>{const checked=(values[f.id]||[]).includes(o.id);return <label key={o.id} className={checked?"is-checked":undefined}><input type={f.multiple?"checkbox":"radio"} name={`filter-${f.id}`} checked={checked} onChange={e=>change({...values,[f.id]:f.multiple?e.target.checked?[...(values[f.id]||[]),o.id]:(values[f.id]||[]).filter(id=>id!==o.id):[o.id]})}/>{o.label}</label>;})}<button type="button" aria-pressed={!values[f.id]?.length} onClick={()=>change({...values,[f.id]:[]})}>不限</button></fieldset>)}</div>;
  }
  export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:()=>void;openContent?:(kind:"live"|"articles"|"feed"|"recommendations",pluginId:string)=>void}) {
@@ -806,18 +807,49 @@ index 4cf907b..f17296a 100644
    const [editingSource, setEditingSource] = useState<{ id: string; name: string } | null>(null);
    const closeTagEditor = useCallback(() => setEditingSource(null), []);
    const tag = sourceTags.find(item => item.id === tagId);
-@@ -55,8 +58,10 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+@@ -54,15 +58,22 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+   const filtered = untagged
      ? available.filter(p => !sourceTags.some(item => item.sourceIds.includes(p.meta.id)))
      : tag ? available.filter(p => tag.sourceIds.includes(p.meta.id)) : available;
++  const {plugins,prefs}=useHost(),zone=usePlus().zone,pool=speedPool(plugins,!!prefs.mature),speed=useSpeed(pool)
++  let pins:string[]=[]
++  try{const v=JSON.parse(localStorage.getItem('plus.pins.'+zone)||'[]');if(Array.isArray(v))pins=v}catch{}
++  const ordered=speed.results.size?rank(filtered,pins,speed.results):filtered
    const current=filtered.find(p=>p.meta.id===selected)||filtered[0];
-+  if(navigation&&canNavigate)return <Sources sources={available} choose={id=>{if(id){setTagId('');setSelected(id)}showNav(false)}}/>;
++  if(navigation&&canNavigate)return <Sources speed={speed} sources={available} choose={id=>{if(id){setTagId('');setSelected(id)}showNav(false)}}/>;
    return <div className={"hpp-page hpp-category-page refined-page"+(isMobile?" refined-mobile":"")}><header className="shrink-0 px-4 pb-2" style={{paddingTop:"calc(var(--sat,0px) + 14px)"}}><h1 className="text-[24px] font-bold text-on leading-none">分类</h1></header>
    <nav className="source-tag-category-filter" aria-label="按标签筛选片源">
 +    {canNavigate&&<button type="button" onClick={()=>showNav(true)}>片源导航</button>}
++    {pool.length>0&&<button title={speed.summary} onClick={speed.toggle}>{speed.button}</button>}
      <button type="button" aria-pressed={!tag && !untagged} onClick={() => setTagId("")}>全部</button>
      {sourceTags.map(item => <button type="button" key={item.id} aria-pressed={tag?.id === item.id}
        onClick={() => setTagId(item.id)}>{item.name}</button>)}
-@@ -112,10 +117,11 @@ function CategoryPreview({plugin,category,open,all}:{plugin:InstalledPlugin;cate
+     <button type="button" aria-pressed={untagged} onClick={() => setTagId("untagged")}>未分类</button>
+   </nav>
+-  <CategorySourceTabs plugins={filtered} selectedId={current?.meta.id} select={setSelected}/><div className="hpp-scroll"><div className="hpp-content">
++  <CategorySourceTabs plugins={ordered} label={speed.label} selectedId={current?.meta.id} select={setSelected}/><div className="hpp-scroll"><div className="hpp-content">
+     {current && <div className="source-tag-category-actions">
+       {openContent && <nav className="hpp-content-entries" aria-label="其他内容">{([['recommendations','home.getSections','推荐分区'],['live','live.resolve','直播'],['articles','articles.list','图文'],['feed','feed.list','信息流']] as const).filter(([,method])=>current.methods.includes(method)).map(([kind,,label])=><button key={kind} aria-label={label+" · "+current.meta.name} onClick={()=>openContent(kind,current.meta.id)}><span className="category-entry-icon"><IGrid size={18}/></span><span><strong>{label}</strong><small>{current.meta.name}</small></span><IChevR size={16}/></button>)}</nav>}
+       <button className="source-tag-category-edit" type="button" onClick={() => setEditingSource(current.meta)}>设置标签</button>
+@@ -72,7 +83,7 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+   {editingSource && <SourceTagAssignmentDialog source={editingSource} close={closeTagEditor} />}
+   </div>;
+ }
+-function CategorySourceTabs({plugins,selectedId,select}:{plugins:InstalledPlugin[];selectedId?:string;select:(id:string)=>void}) {
++function CategorySourceTabs({plugins,selectedId,select,label}:{label:(id:string)=>string|undefined;plugins:InstalledPlugin[];selectedId?:string;select:(id:string)=>void}) {
+   const strip=useRef<HTMLElement>(null), [edges,setEdges]=useState({left:false,right:false});
+   useEffect(()=>{
+     if(isMobile)return;
+@@ -89,7 +100,7 @@ function CategorySourceTabs({plugins,selectedId,select}:{plugins:InstalledPlugin
+     return()=>{observer.disconnect();el.removeEventListener("scroll",measure);el.removeEventListener("wheel",wheel);};
+   },[plugins.map(p=>p.meta.id).join("|")]);
+   useEffect(()=>{strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});},[selectedId]);
+-  const nav=<nav ref={strip} className="hpp-provider-tabs" aria-label="分类片源">{plugins.map(p=><button aria-label={p.meta.name} aria-pressed={selectedId===p.meta.id} className={selectedId===p.meta.id?"selected":""} key={p.meta.id} onClick={()=>select(p.meta.id)}><span className="category-source-glyph" aria-hidden="true">{p.meta.name.slice(0,1)}</span>{p.meta.name}</button>)}</nav>;
++  const nav=<nav ref={strip} className="hpp-provider-tabs" aria-label="分类片源">{plugins.map(p=><button aria-label={p.meta.name} aria-pressed={selectedId===p.meta.id} className={selectedId===p.meta.id?"selected":""} key={p.meta.id} onClick={()=>select(p.meta.id)}><span className="category-source-glyph" aria-hidden="true">{p.meta.name.slice(0,1)}</span>{p.meta.name}{label(p.meta.id)&&<small> · {label(p.meta.id)}</small>}</button>)}</nav>;
+   if(isMobile)return nav;
+   const move=(direction:number)=>strip.current!.scrollBy({left:direction*strip.current!.clientWidth*.8,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+   return <div className="category-source-bar" data-overflow={edges.left||edges.right}><button className="category-scroll-arrow" aria-label="向前滚动片源" disabled={!edges.left} onClick={()=>move(-1)}><IBack size={18}/></button>{nav}<button className="category-scroll-arrow" aria-label="向后滚动片源" disabled={!edges.right} onClick={()=>move(1)}><IChevR size={18}/></button></div>;
+@@ -112,10 +123,11 @@ function CategoryPreview({plugin,category,open,all}:{plugin:InstalledPlugin;cate
  }
  function CategorySource({plugin:p,open,initialCategory}:{plugin:InstalledPlugin;open:OpenMedia;initialCategory?:string}) {
    const metadata=usePluginRequests(),[tree,setTree]=useState<Category[]>([]),[category,setCategory]=useState(""),[error,setError]=useState(""),[filters,setFilters]=useState<Filter[]>([]),[sorts,setSorts]=useState<FilterOption[]>([]),[values,setValues]=useState<Record<string,string[]>>({}),[sort,setSort]=useState("");
@@ -830,7 +862,7 @@ index 4cf907b..f17296a 100644
  }
  type SearchFailure = { message: string; cursor?: string };
  
-@@ -125,8 +131,9 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+@@ -125,8 +137,9 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
    const [warnings,setWarnings]=useState<Record<string,string>>({});
    const [viewMode,setViewMode]=useState<"grid"|"detail">("grid");
    const [showScope,setShowScope]=useState(false),inputRef=useRef<HTMLInputElement>(null);
@@ -1569,10 +1601,11 @@ index 0000000..39c5139
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..bac3869
+index 0000000..191b79f
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,108 @@
++import {rank,type useSpeed} from './speed'
 +import {Slot} from './Widgets'
 +import {useEffect,useState} from 'react'
 +import {useStore} from '../store'
@@ -1608,21 +1641,21 @@ index 0000000..bac3869
 +   </div>
 + </div>
 +}
-+export function Sources({choose,sources}:{choose:(id:string)=>void;sources:ReturnType<typeof useHost>['sources']}){
++export function Sources({choose,sources,speed}:{speed:ReturnType<typeof useSpeed>;choose:(id:string)=>void;sources:ReturnType<typeof useHost>['sources']}){
 + const {library,sourceTags,plugins}=useHost(),app=useStore(),{options,zone,groups,registry}=usePlus()
 + const [pins,pin]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('plus.pins.'+zone)||'[]')}catch{return []}})
 + const recent=library.filter(l=>l.lastProgress).slice(0,parameter(registry,'home'))
-+ return <div className="p-home"><div className="p-line"><h1>片源导航</h1><button onClick={()=>choose('')}>返回分类</button></div>
++ return <div className="p-home"><div className="p-line"><h1>片源导航</h1><button disabled={!plugins.length} onClick={speed.toggle}>{speed.button}</button><small role="status">{speed.summary}</small><button onClick={()=>choose('')}>返回分类</button></div>
 + {!!recent.length&&<><h2>继续观看</h2><div className="p-line">{recent.map(l=><button key={l.pluginId+l.mediaId} onClick={()=>app.push({kind:'media',pluginId:l.pluginId,mediaId:l.mediaId})}>{l.item.title}</button>)}</div></>}
 + {options.queue!==false&&rows().length>0&&<><h2>我的待看 · {rows().length}</h2><div className="p-line">{rows().slice(0,4).map(e=><button key={e.id} onClick={()=>play(e)}>{e.title}</button>)}<button onClick={()=>set({panel:'queue'})}>查看全部 →</button></div></>}
 + <h2>选择片源</h2>
 + {!sources.length&&<div className="p-line"><span>{plugins.length?'请检查片源状态与内容偏好。':'请添加片源。'}</span><button onClick={()=>app.push({kind:'plugins'})}>插件中心</button></div>}
 + {[...sourceTags,{name:'其他来源',id:'_',sourceIds:sources.map(p=>p.meta.id).filter(id=>!sourceTags.some(t=>t.sourceIds.includes(id)))}].map(t=>{
-+ const list=sources.filter(p=>t.sourceIds.includes(p.meta.id)).sort((a,b)=>Number(pins.includes(b.meta.id))-Number(pins.includes(a.meta.id)))
++ const list=rank(sources.filter(p=>t.sourceIds.includes(p.meta.id)),pins,speed.results)
 + return list.length?<details key={t.id} open><summary>{t.name} · {list.length}</summary><div className="p-grid">{list.map(p=>{
 + const id=p.meta.id,pinned=pins.includes(id)
 + return <article key={id}><button title="置顶" onClick={()=>{const out=pinned?pins.filter(k=>k!==id):[...pins,id];pin(out);localStorage.setItem('plus.pins.'+zone,JSON.stringify(out))}}>{pinned?'★':'☆'}</button>
-+ <button onClick={()=>choose(id)}><b>{p.meta.name}</b><span>{p.meta.description||p.methods.filter(m=>m.endsWith('.list')).join(' · ')||'浏览分类'}</span><small>{status(id)} · {p.methods.some(m=>m.startsWith('auth.'))?'支持登录':'访问状态未确认'}</small></button></article>
++ <button onClick={()=>choose(id)}><b>{p.meta.name}</b><span>{p.meta.description||p.methods.filter(m=>m.endsWith('.list')).join(' · ')||'浏览分类'}</span><small>{speed.label(id)||status(id)} · {p.methods.some(m=>m.startsWith('auth.'))?'支持登录':'访问状态未确认'}</small></button></article>
 + })}</div></details>:null})}
 + </div>
 +}
@@ -1864,11 +1897,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..e5649a8
+index 0000000..f24181f
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.3.6'
++export const hostVersion='0.3.7'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -2098,6 +2131,112 @@ index 0000000..897a5d2
 +  e.preventDefault()
 +  seek(video.currentTime + (e.key==='ArrowRight'?3:-5))
 +  return true
++}
+diff --git a/src/plus/speed.ts b/src/plus/speed.ts
+new file mode 100644
+index 0000000..2f88086
+--- /dev/null
++++ b/src/plus/speed.ts
+@@ -0,0 +1,100 @@
++import {useEffect,useRef,useState} from 'react'
++import {pluginCommand,type InstalledPlugin} from '../plugins/client'
++import type {Category,Page,Section} from '../plugins/protocol'
++
++type Result={label:string,ms?:number}
++type Results=Map<string,Result>
++type Call=typeof pluginCommand
++async function measure(p:InstalledPlugin,signal:AbortSignal,call:Call,timeout:number):Promise<Result>{
++ const start=performance.now()
++ let requestId='',timer=0,ended=false
++ async function read<T>(method:string,args:Record<string,unknown>){
++  if(ended||signal.aborted)throw Error()
++  requestId=crypto.randomUUID()
++  return call<T>('call',{id:p.meta.id,method,args,requestId},{notifyAuth:false})
++ }
++ async function sample(){
++  const has=(m:string)=>p.methods.includes(m)
++  let data=false
++  if(has('home.getSections')){
++   const page=await read<Page<Section>>('home.getSections',{limit:2})
++   data=page.items.some(s=>s.items?.length>0)
++  }else if(has('catalog.getCategories')&&has('catalog.list')){
++   const first=(await read<Category[]>('catalog.getCategories',{}))[0]
++   if(first)data=(await read<Page<unknown>>('catalog.list',{categoryId:first.children?.[0]?.id||first.id,limit:2})).items.length>0
++  }else if(has('feed.list')||has('articles.list')){
++   data=(await read<Page<unknown>>(has('feed.list')?'feed.list':'articles.list',{limit:2})).items.length>0
++  }else if(has('live.listChannels')){
++   data=(await read<Page<unknown>>('live.listChannels',{limit:2})).items.length>0
++  }else return {label:'无列表接口'}
++  const ms=Math.max(1,Math.round(performance.now()-start))
++  return data?{label:'有数据',ms}:{label:'空列表'}
++ }
++ let stop=()=>{}
++ const deadline=new Promise<Result>(resolve=>{
++  stop=()=>{
++   ended=true
++   resolve({label:signal.aborted?'已停止':'超时'})
++   if(requestId)void call('cancel',{requestId}).catch(()=>{})
++  }
++  signal.addEventListener('abort',stop,{once:true})
++  timer=window.setTimeout(stop,timeout)
++ })
++ try{return await Promise.race([sample(),deadline])}
++ catch(e){return {label:['AUTH_REQUIRED','AUTH_EXPIRED'].includes((e as {code?:string})?.code||'')?'需登录':'请求失败'}}
++ finally{clearTimeout(timer);signal.removeEventListener('abort',stop)}
++}
++export async function runSpeed(sources:InstalledPlugin[],signal:AbortSignal,progress:(n:number)=>void,call:Call=pluginCommand,timeout=8000){
++ const results:Results=new Map()
++ const queue=[...new Map(sources.map(p=>[p.meta.id,p])).values()]
++ async function worker(){
++  while(!signal.aborted){
++   const p=queue.shift()
++   if(!p)return
++   const r=await measure(p,signal,call,timeout)
++   if(signal.aborted)return
++   results.set(p.meta.id,r)
++   progress(results.size)
++  }
++ }
++ await Promise.all([worker(),worker(),worker()])
++ return results
++}
++export function rank(list:InstalledPlugin[],pins:string[],results:Results){
++ return [...list].sort((a,b)=>{
++  const x=a.meta.id,y=b.meta.id
++  if(pins.includes(x)||pins.includes(y))return Number(pins.includes(y))-Number(pins.includes(x))
++  return (results.get(x)?.ms??Infinity)-(results.get(y)?.ms??Infinity)
++ })
++}
++// Session only. Tags and zones affect presentation, never the test pool.
++let previous:{signature:string,results:Results}|undefined
++export function speedPool(plugins:InstalledPlugin[],mature:boolean){
++ return plugins.filter(p=>p.enabled&&p.meta.kind!=='resolver'&&['ready','unloaded'].includes(p.status)&&(mature||!p.meta.mature))
++}
++export function useSpeed(sources:InstalledPlugin[]){
++ const signature=JSON.stringify(sources.map(p=>[p.meta.id,p.revision]))
++ const saved=()=>previous?.signature===signature?previous.results:new Map<string,Result>()
++ const [results,update]=useState<Results>(saved),[count,setCount]=useState<number|null>(null)
++ const running=useRef<AbortController|null>(null)
++
++ useEffect(()=>{
++  update(saved());setCount(null)
++  return ()=>{running.current?.abort();running.current=null}
++ },[signature])
++ async function toggle(){
++  if(running.current){running.current.abort();running.current=null;setCount(null);return}
++  const job=new AbortController()
++  running.current=job;setCount(0)
++  const next=await runSpeed(sources,job.signal,setCount)
++  if(job.signal.aborted)return
++  previous={signature,results:next};update(next);setCount(null);running.current=null
++ }
++ const ok=[...results.values()].filter(r=>r.ms!=null).length
++ function label(id:string){
++  const r=results.get(id)
++  return r?.ms!=null?r.ms+' ms · 有数据':r?.label
++ }
++ return {results,toggle,label,button:count!==null?'停止测速 '+count+'/'+sources.length:results.size?'重新测速':'全体测速',
++  summary:count!==null?'检测中，完成后统一排序':results.size?ok+'/'+results.size+' 个片源返回数据':'跨分区检测 '+sources.length+' 个片源的列表，不下载视频'}
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
 new file mode 100644
@@ -2578,10 +2717,10 @@ index 0000000..5421d16
 +assert.equal(scaleFor(1920,1080,90),1080/1920)
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..ae44f19
+index 0000000..e4d3079
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,332 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -2592,7 +2731,8 @@ index 0000000..ae44f19
 + import {useSeekInput} from './src/useSeekInput'
 + import {seekKey} from './src/plus/seekKey'
 + window.seekKey=seekKey
-+ import {Panel,Nav,Home} from './src/plus/Panel'
++ import {runSpeed,useSpeed,speedPool} from './src/plus/speed'
++ import {Panel,Nav,Home,Sources} from './src/plus/Panel'
 + import {useViewport} from './src/plus/Viewport'
 + import {useRef} from 'react'
 + import * as q from './src/plus/state'
@@ -2608,6 +2748,17 @@ index 0000000..ae44f19
 + window.seekTest=duration=>root.render(<Seek duration={duration}/>)
 + window.searchTest=viewMode=>root.render(<><Panel/><SearchPosters viewMode={viewMode} groups={[[{pluginId:'a',item:{id:'123',title:'A'}},{pluginId:'b',item:{id:'456',title:'B',cover:'poster'}}]]} names={{a:'A',b:'B'}} open={()=>window.didOpen=true}/></>)
 + window.render=n=>root.render(n===-1?<Home/>:n?<><Nav/><Panel/><MediaCards filter pluginId="demo" items={items.slice(0,n)} open={()=>window.opened=true}/></>:<Frame/>)
++ const demo=['slow','fast','pin','empty','login','hiddenZone','disabled','resolver'].map(id=>({meta:{id,name:id,kind:id},status:'ready',enabled:id!=='disabled',methods:[id==='hiddenZone'?'live.listChannels':'feed.list']}))
++ function SpeedDemo(){
++  const pool=speedPool(demo,true),speed=useSpeed(pool)
++  return <Sources sources={pool.slice(0,5)} speed={speed} choose={()=>{}}/>
++ }
++ window.speedDemo=()=>root.render(<SpeedDemo/>)
++ window.timeoutTest=async()=>{
++  let cancel=0
++  const r=await runSpeed(demo.slice(0,1),new AbortController().signal,()=>{},async a=>{if(a==='cancel'){cancel++;return}return new Promise(()=>{})},20)
++  return [cancel,r.get('slow').label]
++ }
 + window.render(40)
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},outdir:'unused',write:false,bundle:true,plugins:[{name:'mock',setup(b){
 + b.onResolve({filter:/^\..*\/(HostContext|client|store)$/},args=>({path:args.path,namespace:'mock'}))
@@ -2617,6 +2768,15 @@ index 0000000..ae44f19
 + export const libraryKey=JSON.stringify,useHost=()=>host,useStore=()=>({stack:[],push(){},replace(){}})
 + window.batches=[];window.freed=[]
 + export async function pluginCommand(_,params){
++ if(_==='cancel')return
++ if(_==='call'){
++  window.calls.push([params.id,params.method])
++  window.peak=Math.max(++window.busy,window.peak)
++  await new Promise(r=>setTimeout(r,params.id==='slow'?130:15))
++  window.busy--
++  if(params.id==='login')throw {code:'AUTH_REQUIRED'}
++  return {items:params.id==='empty'?[]:[{id:'demo'}]}
++ }
 + if(window.failCovers){window.failedCoverCalls=(window.failedCoverCalls||0)+1;throw Error('simulated unavailable network')}
 + const id=window.batches.push(params.assets.length)
 + await new Promise(r=>setTimeout(r,30))
@@ -2674,6 +2834,17 @@ index 0000000..ae44f19
 + }
 + assert.deepEqual(times,[60,88])
 + console.log('Search Q toggle in both layouts and seek regressions passed')
++ await probe.evaluate(()=>{window.calls=[];window.peak=window.busy=0;window.testHost.plugins=[{}];localStorage.setItem('plus.pins.normal','["pin"]');speedDemo()})
++ const start=probe.getByText('全体测速',{exact:true})
++ await start.click({timeout:3000})
++ await probe.getByText('4/6 个片源返回数据').waitFor({timeout:3000})
++ assert.deepEqual(await probe.locator('.p-grid b').allTextContents(),['pin','fast','slow','empty','login'])
++ assert.deepEqual(await probe.evaluate(()=>[peak,calls.length,calls.find(c=>c[0]==='hiddenZone')[1]]),[3,6,'live.listChannels'])
++ assert.deepEqual(await probe.evaluate(()=>timeoutTest()),[1,'超时'])
++ await probe.getByText('重新测速').click()
++ await probe.getByText(/停止测速/).click({timeout:1500})
++ assert.ok(await probe.getByText('重新测速').isVisible())
++ console.log('Batch speed: cross-zone, concurrency, pins, latency, empty, auth, live, timeout and stop passed')
 +}finally{await probe.close()}
 +const page=await browser.newPage()
 +const errors=[]

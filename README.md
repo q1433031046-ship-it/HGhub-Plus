@@ -1,13 +1,14 @@
-# HGhub Plus v0.3.6
+# HGhub Plus v0.3.7
 
-**[直接下载 Windows 64 位 · v0.3.6（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.6/HGhub-Plus-0.3.6-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.3.6) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.3.7（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.3.7/HGhub-Plus-0.3.7-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.3.7) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.3.6-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.3.7-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
 
+- **全体测速**：在「分类」或「片源导航」点一次，跨标签、跨分区检测已启用且内容偏好允许的片源。置顶顺序保留，其余按有效列表的返回耗时排序。只测列表，不下载视频，结果不代表带宽或可播放性。
 - **边看边找**：普通视频播放时点返回，画面缩到右下角。拖动画面移动，拖左上角调大小，双击画面还原。点 × 结束播放。可在「增强设置」关闭「返回时小窗播放」。回到首页会关闭小窗。
 - **进度控制**：点击或拖动进度条，右方向键前进 3 秒，左方向键后退 5 秒。部分直播和受限来源不支持跳转。
 - **按 Q 加入待看**：在搜索或分类中，将鼠标停在封面上按 Q，再按一次移出。跨来源排队时，队列会显示每条视频的片源名称。
@@ -18,7 +19,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.3.6** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.3.7** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 

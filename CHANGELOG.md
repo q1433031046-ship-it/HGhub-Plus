@@ -1,5 +1,15 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.3.7 · Windows x64
+
+- 在「分类」或「片源导航」点击「全体测速」，跨分区检测已启用、状态可用且内容偏好允许的片源。手动触发，最多同时测 3 个，单源 8 秒超时，可中途停止。
+- 置顶片源保留原顺序，其余按取得非空列表的耗时排序。空列表、需登录、超时、请求失败和无列表接口分别标记。
+- 结果仅在本次运行中保留。耗时包含插件处理时间，不测带宽，也不保证视频可播放。
+
+### English
+
+- Added an on-demand batch list check across zones. Pinned sources stay first, followed by successful responses ordered by elapsed time. Results are session-only.
+
 ## 0.3.6 · Windows x64
 
 - 普通视频播放时点返回可在应用内小窗继续观看。支持移动、调整大小、暂停、前进 3 秒、双击还原和关闭。在增强设置中可关闭此功能。
