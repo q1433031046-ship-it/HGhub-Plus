@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.0
+# HGhub Plus v0.5.1
 
-**[Download Windows x64 ZIP · v0.5.0](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.0/HGhub-Plus-0.5.0-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.1](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.1/HGhub-Plus-0.5.1-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Speed checks continue across pages and reuse recent results for five minutes. Up to three pending tabs warm up one at a time when playback has enough buffer. This contacts the selected sources and may use data. The volume keys adjust by ten percentage points. Up also unmutes.
 
 Middle-click a queue row for the mini player or use + Tab for a background tab. Hover over a clipped poster title to read it in full. Search suggestions stay local unless you opt into online suggestions, which send your input to up to two selected sources. Settings include custom title exclusions. Downloads support direct media and selected unencrypted single-track HLS VOD. Use an NTFS folder. Closing the app cancels unfinished jobs. No source plugins or personal configuration are included.
 
