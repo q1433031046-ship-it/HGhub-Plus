@@ -896,7 +896,7 @@ index 0000000..a5c320d
 +    }
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..2c75ce9 100644
+index 5b5d679..994d94c 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -905,7 +905,7 @@ index 5b5d679..2c75ce9 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.5.1",
++  "version": "0.5.2",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -942,10 +942,11 @@ index 0000000..1eaa962
 +    assert!(entries.as_array().unwrap().is_empty());
 +}
 diff --git a/src/App.tsx b/src/App.tsx
-index 9c54223..7411479 100644
+index 9c54223..02ea551 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
-@@ -1,3 +1,7 @@
+@@ -1,3 +1,8 @@
++import HistoryPage from './plus/HistoryPage'
 +import {localReader} from './plus/localRules'
 +import {Downloads} from './plus/DownloadPage'
 +import {useTabWarm} from './plus/useTabWarm'
@@ -953,7 +954,7 @@ index 9c54223..7411479 100644
  import { useEffect, useRef, useState } from "react";
  import { useStore, type Tab } from "./store";
  import { isMobile } from "./environment";
-@@ -21,13 +25,30 @@ import "./plugins/legacy-adapter.css";
+@@ -21,13 +26,30 @@ import "./plugins/legacy-adapter.css";
  import "./plugins/watch-experience.css";
  import "./plugins/refined-pages.css";
  import "./plugins/source-tags.css";
@@ -986,14 +987,14 @@ index 9c54223..7411479 100644
    const backRef=useRef(()=>{});
    backRef.current=()=>{if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(app.tab!=="home")app.setTab("home");else void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
    useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current()).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);
-@@ -41,20 +62,38 @@ function Application() {
+@@ -41,20 +63,38 @@ function Application() {
      else if(e.key==="/"){e.preventDefault();app.setTab("search");}
      else if(!e.repeat&&["1","2","3","4"].includes(e.key))app.setTab((["home","search","category","profile"] as Tab[])[Number(e.key)-1]);
    };window.addEventListener("keydown",fn);return()=>window.removeEventListener("keydown",fn);},[app.pop,app.setTab,app.fs]);
 +  const [warm,keep]=useState<string[]>([])
 +  useEffect(()=>{
 +    const name=app.tab
-+    if(name!=='category'&&name!=='search')return
++    if(name!=='category'&&name!=='search'&&name!=='history')return
 +    keep(old=>old.includes(name)?old:[...old,name])
 +  },[app.tab])
 +  useEffect(()=>{
@@ -1013,15 +1014,15 @@ index 9c54223..7411479 100644
 -      <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?`calc(${tabH}px + var(--sab, 0px))`:0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
 -      {app.stack.map((page,i)=><div key={page.key} className={`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
 -        {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} onBack={app.pop} manage={manage} active={i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
-+      {(['category','search','profile','speed','downloads'] as const).map(name=>{
++      {(['category','search','profile','speed','downloads','history'] as const).map(name=>{
 +        const shown=app.tab===name&&(!top||top.kind==="media")
 +        if(!shown&&!warm.includes(name))return null
 +        return <div key={name+plus.zone} className="absolute inset-0" inert={!shown||!!top} hidden={!shown} style={{bottom:isMobile&&!top?`calc(${tabH}px + var(--sab, 0px))`:0}}>
-+         {name==="downloads"?<Downloads/>:name==="speed"?<SpeedPage/>:name==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:name==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>}
++         {name==="history"?<HistoryPage/>:name==="downloads"?<Downloads/>:name==="speed"?<SpeedPage/>:name==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:name==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>}
 +        </div>
 +      })}
 +      {pages.map((page,i)=><div key={page.key} hidden={i>=livePages.length} inert={i>=livePages.length} className={page===app.dock?"plus-mini":`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
-+        {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} onBack={page===app.dock?()=>app.setDock(undefined):app.pop} manage={manage} active={page===app.dock||i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
++        {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} historyStart={page.historyStart} onBack={page===app.dock?()=>app.setDock(undefined):app.pop} manage={manage} active={page===app.dock||i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
 +        {page===app.dock&&<Dock panel={plus.panel}/>}
        </div>)}
 -      {host.authPrompt&&<div className="hpp-global-auth" role="status"><span>{host.authPrompt.message}</span><button onClick={()=>manage(host.authPrompt?.id)}>前往插件登录</button><button onClick={host.clearAuth}>关闭</button></div>}
@@ -1033,7 +1034,7 @@ index 9c54223..7411479 100644
      {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
      {app.platform==="windows"&&<ResizeHandles/>}
    </div>;
-@@ -66,7 +105,7 @@ function ContentRoute({ page, active }: { page: Extract<import("./store").Page,
+@@ -66,16 +106,16 @@ function ContentRoute({ page, active }: { page: Extract<import("./store").Page,
    if (page.kind === "recommendations") return <PluginRecommendations key={key} plugin={plugin} open={(pluginId,mediaId)=>app.push({kind:"media",pluginId,mediaId})} openSection={(pluginId,sectionId,title)=>app.push({kind:"section",pluginId,sectionId,title})} onBack={app.pop}/>;
    if (page.kind === "feed") return <FeedPage key={key} plugin={plugin} active={active} onBack={app.pop} openMedia={mediaId => app.push({ kind: "media", pluginId: plugin.meta.id, mediaId })}/>;
    if (page.kind === "live") return <LivePage key={key} plugin={plugin} active={active} onBack={app.pop}/>;
@@ -1042,6 +1043,17 @@ index 9c54223..7411479 100644
    return <ArticlePage key={key + page.articleId} plugin={plugin} articleId={page.articleId} active={active} onBack={app.pop} openMedia={mediaId => app.push({ kind: "media", pluginId: plugin.meta.id, mediaId })}/>;
  }
  function SectionRoute({pluginId,sectionId,title,open,onBack}:{pluginId:string;sectionId:string;title?:string;open:(pluginId:string,mediaId:string)=>void;onBack:()=>void}) {
+   const plugin=useHost().sources.find(p=>p.meta.id===pluginId);
+   return plugin?<SectionPage key={pluginId+sectionId+plugin.revision} plugin={plugin} sectionId={sectionId} title={title} open={open} onBack={onBack}/>:<BrowseFrame title="来源不可用" tools={<button onClick={onBack}>返回</button>}><p>请启用该分区的数据源。</p></BrowseFrame>;
+ }
+-function MediaPage({pluginId,mediaId,onBack,manage,active,start,onSwitch}: {pluginId:string;mediaId:string;onBack:()=>void;manage:()=>void;active:boolean;start?:SourceStart;onSwitch:(pluginId:string,mediaId:string,start?:SourceStart)=>void}) {
++function MediaPage({pluginId,mediaId,onBack,manage,active,start,historyStart,onSwitch}: {pluginId:string;mediaId:string;onBack:()=>void;manage:()=>void;active:boolean;start?:SourceStart;historyStart?:'resume'|'restart';onSwitch:(pluginId:string,mediaId:string,start?:SourceStart)=>void}) {
+   const host=useHost(),plugin=host.sources.find(p=>p.meta.id===pluginId);
+-  return plugin?<PluginMediaDetail key={pluginId+mediaId+plugin.revision} plugin={plugin} mediaId={mediaId} onBack={onBack} manage={manage} active={active} start={start} onSwitch={onSwitch}/>:<BrowseFrame title="来源不可用" tools={<button onClick={onBack}>返回</button>}><p>请重新导入或启用该作品的数据源。</p><button onClick={manage}>管理插件</button></BrowseFrame>;
++  return plugin?<PluginMediaDetail key={pluginId+mediaId+plugin.revision} plugin={plugin} mediaId={mediaId} onBack={onBack} manage={manage} active={active} start={start} historyStart={historyStart} onSwitch={onSwitch}/>:<BrowseFrame title="来源不可用" tools={<button onClick={onBack}>返回</button>}><p>请重新导入或启用该作品的数据源。</p><button onClick={manage}>管理插件</button></BrowseFrame>;
+ }
+ 
+ function TabBar() {
 diff --git a/src/appUpdates.ts b/src/appUpdates.ts
 index 1fa8d4b..0715b49 100644
 --- a/src/appUpdates.ts
@@ -1848,15 +1860,73 @@ index 1088978..05ede66 100644
 +  return <Ctx.Provider value={{ watchMetadata, observeWatchMetadata, sourceTags, saveSourceTags, plugins, sources, library:visibleLibrary, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
  }
 diff --git a/src/plugins/LibraryPage.tsx b/src/plugins/LibraryPage.tsx
-index 76d74a4..1c40242 100644
+index 76d74a4..a388c15 100644
 --- a/src/plugins/LibraryPage.tsx
 +++ b/src/plugins/LibraryPage.tsx
-@@ -67,7 +67,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
- function LibraryCard({entry,open,history,fail,compact=false,selection}:{compact?:boolean;entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;selection?:{checked:boolean;disabled:boolean;change:(checked:boolean)=>void}}) {
+@@ -1,3 +1,5 @@
++import {useStore} from '../store'
++import {playedEntries,useHistoryPrefs} from '../plus/history'
+ import { useEffect, useRef, useState } from "react";
+ import { BrowseFrame, EmptySources, Notice, type OpenMedia } from "./BrowsePages";
+ import { useHost, libraryKey, type LibraryEntry } from "./HostContext";
+@@ -11,26 +13,15 @@ import { pendingUpdates } from "./updateClient";
+ import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
+ 
+ export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
+-  const host = useHost(), request = usePluginRequests(), [kind, setKind] = useState<"favorite" | "cloud" | "history">("favorite");
++  const host = useHost(), request = usePluginRequests(), [kind, setKind] = useState<"favorite" | "cloud">("favorite");
+   const [trackingOnly, setTrackingOnly] = useState(false);
+   const [filter,setFilter]=useState("");
+-  const [selecting, setSelecting] = useState(false), [selected, setSelected] = useState<string[]>([]);
++  const app=useStore(),prefs=useHistoryPrefs()
+   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+   const allowedLibrary = host.library.filter(e => host.prefs.mature || !host.plugins.find(p => p.meta.id === e.pluginId)?.meta.mature);
+-  const visible = allowedLibrary.filter(e => kind === "history" ? !!e.lastProgress : trackingOnly ? e.tracking : e.favorite)
++  const visible = allowedLibrary.filter(e => trackingOnly ? e.tracking : e.favorite)
+     .filter(e=>e.item.title.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))
+-    .sort((a, b) => kind === "history" ? (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0) : b.updatedAt - a.updatedAt);
+-  useEffect(() => { setSelecting(false); setSelected([]); }, [kind]);
+-  const selectedEntries = visible.filter(entry => selected.includes(libraryKey(entry.pluginId, entry.mediaId)));
+-  const removeHistory = async (all: boolean) => {
+-    if (!window.confirm(all ? "清空本机观看历史？收藏不会被删除。" : `删除选中的 ${selectedEntries.length} 条观看历史？收藏不会被删除。`)) return;
+-    setBusy(true); setError("");
+-    try {
+-      if (all) await pluginCommand("library.history.clear");
+-      else await pluginCommand("library.history.remove", { items: selectedEntries.map(({pluginId,mediaId}) => ({pluginId,mediaId})) });
+-      await host.refreshLibrary(); setSelected([]); setSelecting(false);
+-    } catch (e) { setError(pluginError(e)); } finally { setBusy(false); }
+-  };
++    .sort((a, b) => b.updatedAt - a.updatedAt);
+   const checkUpdates = async () => {
+     setBusy(true); setError(""); setNotice(""); let count = 0;
+     try {
+@@ -51,23 +42,23 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
+     } finally { setBusy(false); }
+   };
+   const accounts = host.sources.filter(p => p.methods.includes("auth.getProfile") || p.methods.includes("library.listMedia"));
+-  const tabs = <nav className="hpp-library-tabs" aria-label="片库分栏">{([["favorite","收藏",IStar],["cloud","来自片源",IUser],["history","历史",IHist]] as const).map(([id,label,Icon])=><button key={id} aria-pressed={kind===id} onClick={()=>setKind(id)}><Icon size={15}/>{label}{!isMobile&&id!=="cloud"&&" ("+allowedLibrary.filter(e=>id==="history"?e.lastProgress:e.favorite).length+")"}</button>)}</nav>;
++  const tabs = <nav className="hpp-library-tabs" aria-label="片库分栏">{([["favorite","收藏",IStar],["cloud","来自片源",IUser],["history","历史",IHist]] as const).map(([id,label,Icon])=><button key={id} aria-pressed={kind===id} onClick={()=>id==="history"?app.setTab("history"):setKind(id)}><Icon size={15}/>{label}{!isMobile&&id!=="cloud"&&" ("+(id==="history"?playedEntries(allowedLibrary,prefs.hidden):allowedLibrary.filter(e=>e.favorite)).length+")"}</button>)}</nav>;
+   const pluginEntry = <button className="library-plugin-entry" onClick={()=>manage()}><span className="library-plugin-icon"><ICpu size={20}/></span><span><strong>{isMobile?"插件中心":"管理片源插件"}</strong>{isMobile&&<small>{host.sources.length} 个来源已启用 · 导入、账号与线路</small>}</span>{pendingUpdates(host.updates).length>0&&<span className="library-update-badge">{pendingUpdates(host.updates).length} 个更新</span>}<IChevR size={16}/></button>;
+   return <div className={"hpp-page hpp-library-page refined-page"+(isMobile?" refined-mobile":"")}><header className="hpp-header"><div><h1>{isMobile?"我的":"我的片库"}</h1>{!isMobile&&<p className="library-subtitle">本地收藏、跨片源续播进度与追更动态仅保存在本机</p>}</div>{!isMobile&&pluginEntry}<button aria-label="设置" onClick={settings} className="library-settings"><ISettings size={21}/></button></header>{isMobile&&tabs}<div className="hpp-scroll"><div className="hpp-content">
+     {isMobile&&pluginEntry}<div className="library-control-bar">{!isMobile&&tabs}
+-<input className="library-filter" aria-label="筛选片库作品" placeholder="筛选片库作品…" value={filter} onChange={e=>setFilter(e.target.value)} hidden={kind==="cloud"}/><span className="library-count" hidden={kind==="cloud"}>{visible.length} {kind==="history"?"条记录":"部作品"}{isMobile?" · 仅保存在本机":""}</span>      <div className="hpp-library-toolbar" hidden={kind==="cloud"}>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{(!isMobile||trackingOnly)&&<button disabled={busy} onClick={()=>void checkUpdates()}>{busy?"检查中…":"检查追更"}</button>}</>:<>{selecting?<><button disabled={busy} onClick={()=>setSelected(visible.slice(0,500).map(e=>libraryKey(e.pluginId,e.mediaId)))}>{visible.length>500?"选择前 500 条":"全选当前列表"}</button><button disabled={busy||!selectedEntries.length} onClick={()=>void removeHistory(false)}>删除所选 ({selectedEntries.length})</button><button disabled={busy} onClick={()=>{setSelecting(false);setSelected([]);}}>取消选择</button></>:<><button disabled={busy||!visible.length} onClick={()=>setSelecting(true)}>选择历史</button><button disabled={busy||!visible.length} onClick={()=>void removeHistory(true)}>清空观看历史</button></>}</>}</div></div>    <Notice error={error || host.error}/>{notice && <p role="status">{notice}</p>}
++<input className="library-filter" aria-label="筛选片库作品" placeholder="筛选片库作品…" value={filter} onChange={e=>setFilter(e.target.value)} hidden={kind==="cloud"}/><span className="library-count" hidden={kind==="cloud"}>{visible.length} 部作品{isMobile?" · 仅保存在本机":""}</span>      <div className="hpp-library-toolbar" hidden={kind==="cloud"}>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{(!isMobile||trackingOnly)&&<button disabled={busy} onClick={()=>void checkUpdates()}>{busy?"检查中…":"检查追更"}</button>}</>:null}</div></div>    <Notice error={error || host.error}/>{notice && <p role="status">{notice}</p>}
+     {kind === "cloud" ? <><p className="hpp-library-caption">登录各片源，查看它们的收藏与观看记录。</p>{accounts.map(p=><Account key={p.meta.id+p.revision} plugin={p} open={open} manage={()=>manage(p.meta.id)}/>)}{!accounts.length&&<div className="hpp-empty"><IUser size={36}/><h2>还没有可用的片源账号</h2><p>添加支持账号或云端片库的数据源后，即可在这里查看。</p><button onClick={()=>manage()}>前往插件中心</button></div>}</> : <>
+ 
+       {kind==="favorite"&&!trackingOnly&&visible.some(e=>e.tracking)&&<section className="library-tracking"><h2>正在追更 · 最新动态</h2><div>{visible.filter(e=>e.tracking).map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={true} fail={setError} compact/>)}</div></section>}
+-      <h2 className="library-grid-title">{kind==="history"?"观看历史":trackingOnly?"追更中的作品":"全部收藏"}</h2><section className={"hpp-local-library"+(kind==="history"?" library-history":"")}>{visible.map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={kind==="history"} fail={setError} selection={kind==="history"&&selecting?{checked:selected.includes(libraryKey(entry.pluginId,entry.mediaId)),disabled:busy||selected.length>=500&&!selected.includes(libraryKey(entry.pluginId,entry.mediaId)),change:checked=>setSelected(old=>checked?[...old,libraryKey(entry.pluginId,entry.mediaId)]:old.filter(key=>key!==libraryKey(entry.pluginId,entry.mediaId)))}:undefined}/>)}</section>
+-      {!visible.length&&<div className="hpp-empty">{kind==="history"?<IHist size={38}/>:<IStar size={38}/>}<h2>{kind==="history"?"你的下一段故事，从这里继续":trackingOnly?"还没有追更作品":"把喜欢的作品，留在这里"}</h2><p>{kind==="history"?"播放过的作品与观看进度会自动保存。":"在播放器或作品详情中收藏，无需登录。"}</p></div>}
++      <h2 className="library-grid-title">{trackingOnly?"追更中的作品":"全部收藏"}</h2><section className="hpp-local-library">{visible.map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={false} fail={setError}/>)}</section>
++      {!visible.length&&<div className="hpp-empty"><IStar size={38}/><h2>{trackingOnly?"还没有追更作品":"把喜欢的作品，留在这里"}</h2><p>{"在播放器或作品详情中收藏，无需登录。"}</p></div>}
+     </>}
+   </div></div></div>;
+ }
+-function LibraryCard({entry,open,history,fail,compact=false,selection}:{compact?:boolean;entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;selection?:{checked:boolean;disabled:boolean;change:(checked:boolean)=>void}}) {
++function LibraryCard({entry,open,history,fail,compact=false}:{compact?:boolean;entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void}) {
    const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
    const urls=useAssetUrls(entry.pluginId,plugin&&entry.item.cover?[entry.item.cover]:[]),progress=entry.lastProgress;
 -  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}>{selection&&<label className="history-selection"><input type="checkbox" aria-label={"选择历史 · "+entry.item.title} checked={selection.checked} disabled={selection.disabled} onChange={e=>selection.change(e.target.checked)}/>选择</label>}<button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
-+  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}>{selection&&<label className="history-selection"><input type="checkbox" aria-label={"选择历史 · "+entry.item.title} checked={selection.checked} disabled={selection.disabled} onChange={e=>selection.change(e.target.checked)}/>选择</label>}<button data-poster="" className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3 data-poster-title="">{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
++  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}><button data-poster="" className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3 data-poster-title="">{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
  }
  function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {
    const host = useHost(), request = usePluginRequests(), [expanded, setExpanded] = useState(false);
@@ -1972,10 +2042,11 @@ index 5abaabd..570ba5b 100644
      cover={item.cover ? urls[index++] : undefined} onOpen={() => open(item)}/>)}</>;
  }
 diff --git a/src/plugins/PluginMediaDetail.tsx b/src/plugins/PluginMediaDetail.tsx
-index 8fa43a7..2064ffb 100644
+index 8fa43a7..d2229f8 100644
 --- a/src/plugins/PluginMediaDetail.tsx
 +++ b/src/plugins/PluginMediaDetail.tsx
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,12 @@
++import {historyPaused,historyRevision,historyToken,saveHistory} from '../plus/history'
 +import {takeTab} from '../plus/tabWarm'
 +import {Reading} from '../plus/Reading'
 +import {localReader} from '../plus/localRules'
@@ -1988,7 +2059,7 @@ index 8fa43a7..2064ffb 100644
  import { NextEpisode } from './nextEpisode';
  import { playbackTiming } from './playbackTiming';
  import { initialPlaybackSelection, rememberPlaybackSelection, type PlaybackSelection } from "./playbackSelection";
-@@ -42,7 +45,62 @@ function resumeList(detail: MediaDetail, resume: LocalProgress) {
+@@ -42,34 +46,95 @@ function resumeList(detail: MediaDetail, resume: LocalProgress) {
    const candidates = detail.playlists.filter(p => hasEpisode(p) || p.next);
    return candidates.length === 1 && hasEpisode(candidates[0]) ? candidates[0] : undefined;
  }
@@ -2048,22 +2119,24 @@ index 8fa43a7..2064ffb 100644
 + </Reading>
 +}
 +
-+function VideoDetail({ plugin, mediaId, onBack, manage, active = true, start, onSwitch, presentation = {}, entryEpisodeId, entryItem }: {
++function VideoDetail({ plugin, mediaId, onBack, manage, active = true, start, historyStart, onSwitch, presentation = {}, entryEpisodeId, entryItem }: {
    plugin: InstalledPlugin; mediaId: string; onBack?: () => void; manage: () => void; active?: boolean; presentation?: FeedPresentation; entryEpisodeId?: string; entryItem?: MediaItem;
-   start?: SourceStart; onSwitch: (pluginId: string, mediaId: string, start?: SourceStart) => void;
+-  start?: SourceStart; onSwitch: (pluginId: string, mediaId: string, start?: SourceStart) => void;
++  start?: SourceStart; historyStart?:'resume'|'restart'; onSwitch: (pluginId: string, mediaId: string, start?: SourceStart) => void;
  }) {
-@@ -51,25 +109,31 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+   const app = useStore();
+   const viewActive = useRef(active); viewActive.current = active;
    const host = useHost(), request = usePluginRequests(), metadataRequest = usePluginRequests();
    const [detail, setDetail] = useState<MediaDetail | null>(() => peekMetadata<MediaDetail>(plugin, 'media.getDetail', { id: mediaId }) || null), [error, setError] = useState("");
    const homePreview = presentation.mode === "preview";
 +  const state=usePlus()
-+  const queued=!homePreview&&active&&state.active?.pluginId===plugin.meta.id&&state.active.mediaId===mediaId?state.active:undefined
++  const queued=!historyStart&&!homePreview&&active&&state.active?.pluginId===plugin.meta.id&&state.active.mediaId===mediaId?state.active:undefined
    const [playIntent, setPlayIntent] = useState(0);
 -  const [fullPlayback, setFullPlayback] = useState(!!start);
 -  const [detailOpen, setDetailOpen] = useState(!homePreview && !start);
 +  const tabPlayback=!homePreview&&app.videoTabs?.some(t=>t.key===(app.dock||app.stack.at(-1))?.key&&t.pluginId===plugin.meta.id&&t.mediaId===mediaId)
-+  const [fullPlayback, setFullPlayback] = useState(!!start||!!queued||!!tabPlayback);
-+  const [detailOpen, setDetailOpen] = useState(!homePreview && !start && !queued && !tabPlayback);
++  const [fullPlayback, setFullPlayback] = useState(!!historyStart||!!start||!!queued||!!tabPlayback);
++  const [detailOpen, setDetailOpen] = useState(!historyStart && !homePreview && !start && !queued && !tabPlayback);
    const [detailRound, setDetailRound] = useState(0);
    const [needsDetail, setNeedsDetail] = useState(!entryEpisodeId || !homePreview);
    const [episodePage, setEpisodePage] = useState(0);
@@ -2090,7 +2163,7 @@ index 8fa43a7..2064ffb 100644
    const watchCount = host.watchMetadata[libraryKey(plugin.meta.id, mediaId)]?.count ?? 0;
    const openDetail = () => {
      if (detail && watchCount > (detail.episodeCount ?? Math.max(0, ...detail.playlists.map(list => list.episodes.length)))) {
-@@ -83,6 +147,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -83,6 +148,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
    const [choices, setChoices] = useState<PreparedMedia["choices"] | null>(null);
    const [switching, setSwitching] = useState(false), startedFromSource = useRef(false);
    const selection = useRef(initialPlaybackSelection(plugin.meta.id));
@@ -2103,7 +2176,41 @@ index 8fa43a7..2064ffb 100644
    const attempted = useRef(new Set<string>());
    const sequence = useRef(0), position = useRef(0), refreshed = useRef(false), current = useRef<{ ep: Episode; playlistId?: string } | null>(null);
    const detailRef = useRef<MediaItem | null>(detail || entryItem || null), latestHost = useRef(host); detailRef.current = detail || entryItem || null; latestHost.current = host;
-@@ -190,17 +260,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -91,7 +162,11 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+   const transitioning = useRef(false), bufferAhead = useRef(0), playing = useRef(false);
+   const viewing = useRef<{ started: boolean; initial: number; status?: WatchStatus }>({ started: false, initial: 0 });
+   const durationRef = useRef(0), pagePending = useRef('');
+-  const saveQueue = useRef(Promise.resolve());
++  const recordId = {pluginId:plugin.meta.id,mediaId}
++  const sessionRevision = useRef(historyRevision(recordId))
++  const ticket = useRef<string|undefined>(undefined)
++  const changedPosition = useRef(false)
++  const restart = useRef(historyStart==='restart')
+   const prefetch = useMemo(() => new NextEpisode({
+     prepare: (params, requestId) => pluginCommand<PreparedMedia>('media.prepare', { ...params, requestId }, { notifyAuth: false }),
+     cancel: requestId => { void pluginCommand('cancel', { requestId }).catch(() => {}); },
+@@ -133,9 +208,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+   const save = async () => {
+     const c = current.current, d = detailRef.current, seconds = position.current;
+     const status = viewing.current.status;
+-    if (!c || !d || !status) return;
++    if (!c || !d || !status || !changedPosition.current || historyPaused() || ticket.current!==historyToken(recordId)) return;
++    changedPosition.current=false;
+     const duration = durationRef.current;
+-    const write = saveQueue.current.then(async () => {
++    const write = saveHistory(recordId,ticket.current,async () => {
+       await pluginCommand("library.put", { pluginId: plugin.meta.id, item: d });
+       await pluginCommand("library.progress.set", {
+         pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id,
+@@ -143,7 +219,6 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       });
+       await latestHost.current.refreshLibrary();
+     });
+-    saveQueue.current = write.catch(() => {});
+     await write;
+   };
+   // Prefer the destination's own position; otherwise resume the latest applicable record.
+@@ -190,17 +265,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        setBusy(false);
        if (!canPlay) { if (session.current) releaseMedia(session.current.sessionId); session.current = null; setMedia(null); }
        void saveRef.current().catch(e => setError(pluginError(e)));
@@ -2125,7 +2232,7 @@ index 8fa43a7..2064ffb 100644
      if (reason !== 'refresh') { playing.current = false; progress.pause(); }
      if (reason !== "refresh") { void save().catch(() => {}); request.cancelAll(); }
      if (n !== sequence.current) return;
-@@ -212,12 +283,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -212,12 +288,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
          chosen = { ...chosen, streamIndex: 0, resolverStreamIndex: 0 };
        }
        if (reason === "switch") refreshed.current = false;
@@ -2142,7 +2249,7 @@ index 8fa43a7..2064ffb 100644
            if (cached) { playbackTiming(cached.sessionId, 'prepared-hit', started); return cached; }
          } else prefetch.clear();
          if (n !== sequence.current) throw { code: 'CANCELLED' };
-@@ -226,13 +299,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -226,14 +304,17 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        };
        const [preparedResult, savedResult] = await Promise.allSettled([
          prepared(),
@@ -2154,12 +2261,16 @@ index 8fa43a7..2064ffb 100644
        if (savedResult.status === 'rejected') { releaseMedia(r.sessionId); throw savedResult.reason; }
        if (n !== sequence.current) { if (r.sessionId !== previousSession?.sessionId) releaseMedia(r.sessionId); return; }
 -      if (reason === 'play') {
+-        position.current = savedResult.value?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
 +      pendingRetry.current = null;
 +      if (starting) {
-         position.current = savedResult.value?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
++        position.current = restart.current ? 0 : savedResult.value?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
++        sessionRevision.current=historyRevision(recordId);
++        restart.current=false;ticket.current=undefined;changedPosition.current=false;
          viewing.current = { started: false, initial: position.current };
          lastSave.current = 0;
-@@ -247,13 +321,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+         progress.select(ep.id, position.current);
+@@ -247,13 +328,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        playbackTiming(r.sessionId, 'prepared', started);
        return r.choices.resolverRoute;
      } catch (e) {
@@ -2186,7 +2297,7 @@ index 8fa43a7..2064ffb 100644
        }
      } finally { if (n === sequence.current) { transitioning.current = false; setBusy(false); } }
    };
-@@ -291,7 +376,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -291,7 +383,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        const resume = entry?.lastProgress;
        let list = (resume && resumeList(detail, resume)) || detail.playlists[0];
        if (!list) { setError("暂无可播放分集"); return; }
@@ -2195,7 +2306,7 @@ index 8fa43a7..2064ffb 100644
        const cursors = new Set<string>();
        while ((!list.episodes.length || (wanted && !list.episodes.some(e => e.id === wanted))) && list.next && !cursors.has(list.next) && plugin.methods.includes("media.listEpisodes")) {
          cursors.add(list.next);
-@@ -311,10 +396,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -311,10 +403,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      return()=>{live=false;};
    }, [!!detail, start, active, canPlay, playbackRequested]);
    const selectPlayback = (update: Partial<PlaybackSelection>) => {
@@ -2212,7 +2323,7 @@ index 8fa43a7..2064ffb 100644
      if (!active) { failedWhileHidden.current = true; return; }
      const c = current.current; if (!c) return;
      if (!refreshed.current) { refreshed.current = true; void play(c.ep, "refresh", c.playlistId); }
-@@ -328,7 +418,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -328,7 +425,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        }
        const next = host.prefs.playbackFallback && alternatives.find(s => !attempted.current.has(key(s)));
        if (next) { attempted.current.add(key(next)); void play(c.ep, "fallback", c.playlistId, next); }
@@ -2224,7 +2335,7 @@ index 8fa43a7..2064ffb 100644
      }
    };
    const currentList = detail?.playlists.find(p => p.id === playlist);
-@@ -390,7 +483,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -390,7 +490,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      } catch (e) { if ((e as { code?: string }).code !== 'CANCELLED') setError(pluginError(e)); }
      finally { advancing.current = false; setBusy(false); }
    };
@@ -2240,7 +2351,7 @@ index 8fa43a7..2064ffb 100644
    const beginEpisode = (ep: Episode) => {
      setPlayIntent(v=>v+1);
      setFullPlayback(true); setDetailOpen(false); autoStarted.current = true;
-@@ -399,6 +499,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -399,6 +506,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
    };
    const beginPlayback = () => {
      setPlayIntent(v=>v+1);
@@ -2250,7 +2361,7 @@ index 8fa43a7..2064ffb 100644
      if (current.current && current.current.playlistId !== (playlist || undefined)) {
        const first = currentList?.episodes.find(ep=>!ep.locked);
        if (first) beginEpisode(first);
-@@ -434,10 +537,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -434,10 +544,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      {resume&&<button disabled={busy} onClick={()=>{const list=resumeList(detail,resume),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
      {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
    const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
@@ -2276,12 +2387,31 @@ index 8fa43a7..2064ffb 100644
        previousPreview={fullPlayback ? previousEpisode ? {title:previousEpisode.label || '上一集',poster} : undefined : presentation.previousPreview}
        nextPreview={fullPlayback ? nextEpisode ? {title:nextEpisode.label || '下一集',poster} : undefined : presentation.nextPreview}
        onPanelChange={panel=>{if(panel==='detail'||panel==='episodes')setNeedsDetail(true);}}
-@@ -470,12 +587,19 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -452,12 +576,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+       panels={{detail:detailPanel,episodes:episodesPanel,playback:playbackPanel,comments:plugin.methods.includes("comments.list")?<CommentsPanel embedded plugin={plugin} mediaId={mediaId} episodeId={current.current?.ep.id}/>:undefined}}
+       onPosition={(t, duration) => {
+         if (transitioning.current || media?.sessionId !== session.current?.sessionId || media?.version !== session.current?.version) return;
++        const moved = t !== position.current;
+         position.current = t;
+         durationRef.current = duration && Number.isFinite(duration) && duration > 0 ? duration : 0;
+         progress.update(t, duration);
+         prepareNext();
+         const playback = viewing.current;
+         if (!playback.started || (!playback.status && t === playback.initial)) return;
++        if(!active || historyPaused())return
++        if(moved&&sessionRevision.current===historyRevision(recordId)){
++          ticket.current=historyToken(recordId)
++          changedPosition.current=true
++        }
+         const previous = playback.status;
+         const status = observedPlaybackStatus(t, duration, false);
+         if (previous !== "completed" && status) playback.status = status;
+@@ -470,12 +600,19 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
        onPlaying={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;playing.current=true;viewing.current.started=true;progress.playing();prepareNext();}}
        onStopped={()=>{playing.current=false;prefetch.stopWarm();if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;progress.pause();void save().catch(e=>setError(pluginError(e)));}}
 -      onEnded={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;viewing.current.status="completed";progress.end();void save().catch(()=>{});if(active&&host.prefs.autoNext){if(fullPlayback)void advanceEpisode(1);else presentation.onNext?.();}}} onFailure={failed}/>}
-+      onEnded={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;viewing.current.status="completed";progress.end();void save().catch(()=>{});if(queued){finish(queued);return}if(active&&host.prefs.autoNext){if(fullPlayback)void advanceEpisode(1);else presentation.onNext?.();}}} onFailure={failed}/>}
++      onEnded={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;if(viewing.current.started&&active&&!historyPaused()&&ticket.current===historyToken(recordId))changedPosition.current=true;viewing.current.status="completed";progress.end();void save().catch(()=>{});if(queued){finish(queued);return}if(active&&host.prefs.autoNext){if(fullPlayback)void advanceEpisode(1);else presentation.onNext?.();}}} onFailure={failed}/>}
      {detailOpen && active && <MediaDetailSheet item={detail || entryItem || null} poster={poster} source={plugin.meta.name}
        favorite={!!entry?.favorite} onFavorite={favoriteAction} onClose={()=>{setDetailOpen(false);if(!homePreview&&!fullPlayback)onBack?.();}}
        onPlay={beginPlayback} busy={busy || !canPlay || !detail || (!media && !currentList?.episodes.some(ep=>!ep.locked) && !currentList?.next)}
@@ -2597,6 +2727,157 @@ index 0000000..fa2892e
 + })}
 + </section>
 +}
+diff --git a/src/plus/HistoryPage.tsx b/src/plus/HistoryPage.tsx
+new file mode 100644
+index 0000000..37feee3
+--- /dev/null
++++ b/src/plus/HistoryPage.tsx
+@@ -0,0 +1,145 @@
++import {useMemo,useState} from 'react'
++import {useHost} from '../plugins/HostContext'
++import {useAssetUrls} from '../plugins/MediaCards'
++import {pluginError} from '../plugins/client'
++import type {MediaDetail} from '../plugins/protocol'
++import {useStore} from '../store'
++import {useMiddleTab} from './VideoTabs'
++import {entry,rows,toggleQueueEntry,usePlus} from './state'
++import {changeHistory,dayKey,done,keyOf,playedEntries,removeHistory,useHistoryPrefs,type Played} from './history'
++import './history.css'
++
++const clock=(n:number)=>{
++ const s=Math.floor(n)
++ return (s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
++}
++function dateLabel(day:string){
++ const date=new Date()
++ if(day===dayKey(date))return '今天'
++ date.setDate(date.getDate()-1)
++ return day===dayKey(date)?'昨天':day
++}
++function episodeText(row:Played){
++ const p=row.lastProgress
++ const list=(row.item as MediaDetail).playlists?.find(l=>l.id===p.playlistId)
++ const ep=list?.episodes.find(e=>e.id===p.episodeId)
++ if(ep?.label||ep?.title)return ep.label||ep.title
++ if(ep?.episodeNumber!=null)return '第 '+ep.episodeNumber+' 集'
++ if((row.item.episodeCount??0)>1&&/^\d{1,4}$/.test(p.episodeId))return '分集 '+p.episodeId
++ return ''
++}
++type CardProps={row:Played,source:string,enabled:boolean,selected?:boolean,check:()=>void,remove:()=>void,fail:(e:unknown)=>void}
++function Card({row,source,enabled,selected,check,remove,fail}:CardProps){
++ const {pluginId,mediaId,item,lastProgress:p}=row
++ const app=useStore(),host=useHost(),middle=useMiddleTab(),{options}=usePlus()
++ const [url]=useAssetUrls(pluginId,enabled&&item.cover?[item.cover]:[])
++ const picking=selected!==undefined
++ const start=(historyStart:'resume'|'restart')=>app.push({kind:'media',pluginId,mediaId,historyStart})
++ const queued=entry(pluginId,item)
++ const added=rows().some(r=>r.id===queued.id)
++ const episode=episodeText(row)
++ const percent=p.durationSec?Math.min(100,p.positionSec/p.durationSec*100):0
++ return <article className="ph-card" data-selected={selected} {...middle(!picking&&enabled?pluginId:undefined,item)}>
++  <button type="button" className="ph-cover" title={item.title} aria-label={(picking?'选择 ':'继续观看 ')+item.title}
++   disabled={!picking&&!enabled} onClick={()=>picking?check():start('resume')}>
++   {url?<img loading="lazy" src={url} alt=""/>:<span>{[...item.title].slice(0,2).join('')}</span>}
++   <em>{!enabled?'来源不可用':done(row)?'已看完':'继续观看'}</em>
++   {!!p.durationSec&&<i><b style={{width:percent+'%'}}/></i>}
++  </button>
++  <div className="ph-info">
++   <h3 title={item.title} data-poster-title="">{item.title}</h3>
++   <div title={source}>{source}{episode?' · '+episode:''}</div>
++   <small>{new Date(p.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}　{clock(p.positionSec)}{p.durationSec?' / '+clock(p.durationSec):''}</small>
++  </div>
++  {picking?<label><input type="checkbox" checked={selected} onChange={check}/> 选择</label>:
++   <div className="ph-ops">
++    <button disabled={!enabled} onClick={()=>start('restart')}>从头播放</button>
++    {options.queue!==false&&<button className="ph-queue" disabled={!enabled} title="Q 加入或移出待看" aria-pressed={added} onClick={()=>toggleQueueEntry(queued)}>{added?'已加入':'＋待看'}</button>}
++    <button aria-pressed={row.favorite} onClick={()=>void host.put(pluginId,item,{favorite:!row.favorite}).catch(fail)}>{row.favorite?'已收藏':'收藏'}</button>
++    <button title="移出 Plus 播放记录，保留续播进度" onClick={remove}>移除</button>
++   </div>}
++ </article>
++}
++const initial={query:'',source:'',status:'',from:'',to:''}
++export default function HistoryPage(){
++ const host=useHost(),app=useStore(),prefs=useHistoryPrefs()
++ const [filter,setFilter]=useState(initial),[limit,setLimit]=useState(48)
++ const [selection,select]=useState<Set<string>|null>(null)
++ const [error,report]=useState(''),[busy,setBusy]=useState(false)
++ const sources=new Map(host.sources.map(p=>[p.meta.id,p]))
++ const names=new Map(host.plugins.map(p=>[p.meta.id,p.meta.name]))
++ const all=useMemo(()=>playedEntries(host.library,prefs.hidden).filter(e=>
++  host.prefs.mature||host.plugins.some(p=>p.meta.id===e.pluginId&&!p.meta.mature)
++ ),[host.library,prefs.hidden,host.prefs.mature,host.plugins])
++ const change=(part:Partial<typeof initial>)=>{setFilter(f=>({...f,...part}));setLimit(48);select(null)}
++ const invalid=!!filter.from&&!!filter.to&&filter.from>filter.to
++ const result=all.filter(row=>{
++  const day=dayKey(new Date(row.lastProgress.at))
++  return (!filter.source||row.pluginId===filter.source)&&(!filter.from||day>=filter.from)&&(!filter.to||day<=filter.to)
++   &&(!filter.status||done(row)===(filter.status==='done'))&&row.item.title.toLocaleLowerCase().includes(filter.query.trim().toLocaleLowerCase())
++ })
++ const grouped=new Map<string,Played[]>()
++ for(const row of result.slice(0,limit)){
++  const day=dayKey(new Date(row.lastProgress.at))
++  if(!grouped.has(day))grouped.set(day,[])
++  grouped.get(day)!.push(row)
++ }
++ const chosen=result.filter(row=>selection?.has(keyOf(row)))
++ const fail=(e:unknown)=>report(e instanceof Error?e.message:pluginError(e))
++ function setPref(values:Parameters<typeof changeHistory>[0]){
++  try{changeHistory(values);report('')}catch{report('无法保存本地设置，请检查可用空间。')}
++ }
++ async function remove(items:Played[],purge=false,ask=true){
++  if(!items.length||busy)return
++  if(ask&&!window.confirm(purge?
++   '将删除选中的 '+items.length+' 部作品在共享片库中的全部分集进度，原版也会同步生效。收藏和待看保留。确定清除？':
++   '从 Plus 播放记录移除 '+items.length+' 部作品？保留续播进度，再次观看会重新显示。'))return
++  setBusy(true);report('')
++  try{await removeHistory(items,purge,host.refreshLibrary);select(null)}
++  catch(e){fail(e)}finally{setBusy(false)}
++ }
++ const recent=result.filter(r=>!done(r)&&sources.get(r.pluginId)?.methods.includes('media.getDetail')).slice(0,3)
++ return <section className="ph-page">
++  <header><div><h1>播放记录</h1><small>本机片库 · {result.length} 部作品</small></div>
++   <div className="ph-actions">
++    <button aria-pressed={!prefs.posters} onClick={()=>setPref({posters:false})}>列表</button>
++    <button aria-pressed={prefs.posters} onClick={()=>setPref({posters:true})}>海报</button>
++    <button aria-pressed={prefs.paused} title="暂停 Plus 写入本机观看进度" onClick={()=>setPref({paused:!prefs.paused})}>{prefs.paused?'恢复记录':'暂停记录'}</button>
++    <button disabled={busy||(!selection&&!result.length)} onClick={()=>select(selection?null:new Set())}>{selection?'退出管理':'管理'}</button>
++   </div>
++  </header>
++  {prefs.paused&&<p role="status">记录已暂停。本机续播位置也将暂停更新，片源账号的记录由片源管理。</p>}
++  <div className="ph-filters">
++   <input type="search" aria-label="搜索播放记录" placeholder="搜索作品名称" value={filter.query} onChange={e=>change({query:e.target.value})}/>
++   <select aria-label="筛选来源" value={filter.source} onChange={e=>change({source:e.target.value})}><option value="">全部来源</option>
++    {[...new Set(all.map(e=>e.pluginId))].map(id=><option key={id} value={id}>{names.get(id)||'已移除的来源'}</option>)}</select>
++   <select aria-label="观看状态" value={filter.status} onChange={e=>change({status:e.target.value})}><option value="">全部状态</option><option value="open">未看完</option><option value="done">已看完</option></select>
++   <input type="date" aria-label="开始日期" value={filter.from} onChange={e=>change({from:e.target.value})}/> 至
++   <input type="date" aria-label="结束日期" value={filter.to} onChange={e=>change({to:e.target.value})}/>
++   <button onClick={()=>change(initial)}>重置筛选</button>
++  </div>
++  {error&&<p role="alert">{error}</p>}
++  {selection?<div className="ph-actions ph-manage">
++   <strong>已选 {chosen.length} / {result.length}</strong>
++   <button onClick={()=>select(new Set(chosen.length===result.length?[]:result.map(keyOf)))}>{chosen.length===result.length?'取消全选':'全选当前结果'}</button>
++   <button disabled={busy||!chosen.length} onClick={()=>void remove(chosen)}>移除所选</button>
++   <button disabled={busy||!result.length} onClick={()=>void remove(result)}>清空当前结果</button>
++   <button className="ph-danger" disabled={busy||!chosen.length} onClick={()=>void remove(chosen,true)}>清除所选进度</button>
++  </div>:recent.length>0&&<div className="ph-recent">
++   <h2>继续观看</h2>
++   {recent.map(r=><button key={keyOf(r)} title={r.item.title} onClick={()=>app.push({kind:'media',pluginId:r.pluginId,mediaId:r.mediaId,historyStart:'resume'})}>▶　{r.item.title} · {clock(r.lastProgress.positionSec)}</button>)}
++  </div>}
++  {!result.length&&<div className="ph-empty">{invalid?'开始日期不能晚于结束日期':all.length?'没有符合条件的播放记录':'暂无播放记录'}</div>}
++  {[...grouped].map(([day,items])=><section key={day}>
++   <h2>{dateLabel(day)}</h2>
++   <div className={'ph-list'+(prefs.posters?' ph-posters':'')}>{items.map(row=>{
++    const k=keyOf(row),source=sources.get(row.pluginId)
++    return <Card key={k} row={row} source={source?.meta.name||names.get(row.pluginId)||'已移除的来源'}
++     enabled={!!source?.methods.includes('media.getDetail')} fail={fail} selected={selection?.has(k)}
++     check={()=>{const next=new Set(selection);if(next.has(k))next.delete(k);else next.add(k);select(next)}}
++     remove={()=>void remove([row],false,false)}/>
++   })}</div>
++  </section>)}
++  {result.length>limit&&<button className="ph-more" onClick={()=>setLimit(n=>n+48)}>加载更多记录</button>}
++ </section>
++}
 diff --git a/src/plus/Manager.tsx b/src/plus/Manager.tsx
 new file mode 100644
 index 0000000..39c5139
@@ -2693,10 +2974,11 @@ index 0000000..39c5139
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..742ed73
+index 0000000..0a26c36
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,193 @@
++import {useHistoryPrefs,playedEntries,done} from './history'
 +import {localGroups} from './localRules'
 +import {useJobs,pending} from './downloads'
 +import {PosterHint} from './PosterHint'
@@ -2724,6 +3006,10 @@ index 0000000..742ed73
 +  <span className="win-nav-copy">测速</span>
 + </button>
 + {options.queue!==false&&<button className="win-nav-item" title="播放队列" onClick={()=>set({panel:'queue'})}><span className="win-nav-symbol">☷</span><span className="win-nav-copy">待看　{rows().length}</span></button>}
++ <button className={app.tab==='history'&&!app.stack.length?'win-nav-item is-selected':'win-nav-item'} aria-current={app.tab==='history'&&!app.stack.length?'page':undefined} title="播放记录" onClick={()=>{set({panel:''});app.setTab('history')}}>
++  <span className="win-nav-symbol"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg></span>
++  <span className="win-nav-copy">播放记录</span>
++ </button>
 + <button className={app.tab==='downloads'&&!app.stack.length?'win-nav-item is-selected':'win-nav-item'} title="下载管理" onClick={()=>{set({panel:''});app.setTab('downloads')}}><span className="win-nav-symbol">⇩</span><span className="win-nav-copy">下载管理 {downloads||''}</span></button>
 + <button className="win-nav-item" title="模组中心" onClick={()=>set({panel:'mods'})}><span className="win-nav-symbol">⊞</span><span className="win-nav-copy">模组中心</span></button>
 + <button className="win-nav-item" title="增强设置" onClick={()=>set({panel:'settings'})}><span className="win-nav-symbol">✦</span><span className="win-nav-copy">增强设置</span></button></>
@@ -2749,9 +3035,9 @@ index 0000000..742ed73
 +export function Sources({choose,sources,speed}:{speed:ReturnType<typeof useSpeed>;choose:(id:string)=>void;sources:ReturnType<typeof useHost>['sources']}){
 + const {library,sourceTags:base,plugins}=useHost(),sourceTags=[...base,...localGroups(sources.map(p=>p.meta.id))],app=useStore(),{options,zone,groups,registry}=usePlus()
 + const [pins,pin]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('plus.pins.'+zone)||'[]')}catch{return []}})
-+ const recent=library.filter(l=>l.lastProgress).slice(0,parameter(registry,'home'))
++ const recent=playedEntries(library,useHistoryPrefs().hidden).filter(l=>!done(l)&&sources.some(p=>p.meta.id===l.pluginId)).slice(0,parameter(registry,'home'))
 + return <div className="p-home"><div className="p-line"><h1>片源导航</h1>{speed.results.size>0&&<small>{speed.summary}</small>}<button onClick={()=>choose('')}>返回分类</button></div>
-+ {!!recent.length&&<><h2>继续观看</h2><div className="p-line">{recent.map(l=><button key={l.pluginId+l.mediaId} onClick={()=>app.push({kind:'media',pluginId:l.pluginId,mediaId:l.mediaId})}>{l.item.title}</button>)}</div></>}
++ {!!recent.length&&<><h2>继续观看</h2><div className="p-line">{recent.map(l=><button key={l.pluginId+l.mediaId} onClick={()=>app.push({kind:'media',pluginId:l.pluginId,mediaId:l.mediaId,historyStart:"resume"})}>{l.item.title}</button>)}</div></>}
 + {options.queue!==false&&rows().length>0&&<><h2>我的待看 · {rows().length}</h2><div className="p-line">{rows().slice(0,4).map(e=><button key={e.id} onClick={()=>play(e)}>{e.title}</button>)}<button onClick={()=>set({panel:'queue'})}>查看全部 →</button></div></>}
 + <h2>选择片源</h2>
 + {!sources.length&&<div className="p-line"><span>{plugins.length?'请检查片源状态与内容偏好。':'请添加片源。'}</span><button onClick={()=>app.push({kind:'plugins'})}>插件中心</button></div>}
@@ -2874,7 +3160,7 @@ index 0000000..742ed73
 + if(e.isComposing||e.target instanceof Element&&e.target.closest('input:not([type=range]),textarea,select,[contenteditable],[role="textbox"]'))return
 + if(e.code==='KeyE'||e.key.toLowerCase()==='e'){e.preventDefault();e.stopImmediatePropagation();set({panel:panel?'':'queue'});return}
 + if(e.key.toLowerCase()!=='q'&&e.code!=='KeyQ')return
-+ const add=document.querySelector<HTMLElement>(':is(.hpp-media-card,.legacy-row-card,.legacy-search-poster):hover .p-actions>span')
++ const add=document.querySelector<HTMLElement>(':is(.hpp-media-card,.legacy-row-card,.legacy-search-poster):hover .p-actions>span,.ph-card:hover .ph-queue:not(:disabled)')
 + if(!add)return
 + e.preventDefault()
 + e.stopPropagation()
@@ -3554,6 +3840,135 @@ index 0000000..7870528
 + })
 + return ()=>{void stop.then(f=>f()).catch(()=>{})}
 +}
+diff --git a/src/plus/history.css b/src/plus/history.css
+new file mode 100644
+index 0000000..c578154
+--- /dev/null
++++ b/src/plus/history.css
+@@ -0,0 +1,43 @@
++.ph-page{height:100%;overflow:auto;max-width:1320px;margin:auto;padding:28px clamp(18px,4vw,64px) 56px;font-size:14px;font-variant-numeric:tabular-nums;container-type:inline-size;--ph-bg:color-mix(in srgb,currentColor 6%,transparent);--ph-line:color-mix(in srgb,currentColor 11%,transparent);--ph-key:#61c9f7}
++.ph-page header,.ph-actions,.ph-filters,.ph-recent{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
++.ph-page header{justify-content:space-between;margin-bottom:24px}
++.ph-page h1,.ph-page h2,.ph-page h3{margin:0;font-weight:650}
++.ph-page h1{font-size:26px}
++.ph-page h2{font-size:16px;margin:26px 0 12px}
++.ph-page small,.ph-info div{opacity:.72;font-size:13px}
++.ph-page button,.ph-filters input,.ph-filters select{background:var(--ph-bg);border:1px solid transparent;border-radius:8px;padding:8px 12px;cursor:pointer;line-height:1.5;max-width:100%}
++.ph-filters input,.ph-filters select{border-color:var(--ph-line);height:39px}
++.ph-filters option{background:Canvas;color:CanvasText}
++.ph-filters input[type=search]{flex:1 1 190px;cursor:text}
++.ph-filters select{max-width:168px}
++.ph-page button:hover:not(:disabled),.ph-page button[aria-pressed=true],.ph-card[data-selected=true]{background:color-mix(in srgb,var(--ph-key) 17%,transparent);border-color:color-mix(in srgb,var(--ph-key) 36%,transparent)}
++.ph-page button:disabled{opacity:.52;cursor:default}
++.ph-page button:focus-visible,.ph-page input:focus-visible,.ph-page select:focus-visible{outline:2px solid var(--ph-key);outline-offset:2px}
++.ph-page p,.ph-manage,.ph-recent{margin:18px 0}
++.ph-recent h2{margin:0 6px 0 0}
++.ph-recent button{flex:1 1 150px;max-width:320px;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
++.ph-danger,.ph-page [role=alert]{color:#ef776b}
++.ph-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
++.ph-card{display:grid;grid-template-columns:145px minmax(0,1fr) auto;align-items:center;gap:16px;background:var(--ph-bg);padding:12px;border-radius:12px;border:1px solid transparent}
++.ph-card:hover{border-color:var(--ph-line)}
++.ph-card .ph-cover{position:relative;display:grid;place-items:center;padding:0;aspect-ratio:16/9;width:100%;overflow:hidden;background:#232932;color:#d8e0ec}
++.ph-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
++.ph-cover em{position:absolute;bottom:7px;right:6px;font-style:normal;background:#000b;padding:2px 6px;border-radius:4px;font-size:11px;color:white}
++.ph-cover i,.ph-cover b{position:absolute;bottom:0;left:0;height:3px;width:100%;background:#ffffff36}
++.ph-cover b{background:var(--ph-key)}
++.ph-info{min-width:0;display:grid;gap:6px}
++.ph-info h3,.ph-info div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
++.ph-info h3{font-size:15px}
++.ph-ops{display:flex;flex-wrap:wrap;gap:5px}
++.ph-ops button{font-size:12px;padding:5px 8px}
++.ph-posters{grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:16px}
++.ph-posters .ph-card{grid-template-columns:minmax(0,1fr);gap:12px}
++.ph-posters .ph-cover{aspect-ratio:4/3}
++.ph-posters .ph-ops button{flex:auto;padding-inline:4px}
++.ph-empty{padding:12vh 0;text-align:center;opacity:.7}
++.ph-more{display:block;margin:20px auto}
++@container(max-width:760px){
++ .ph-card{grid-template-columns:min(32%,145px) minmax(0,1fr);gap:10px}
++ .ph-ops,.ph-card>label{grid-column:1/-1}
++ .ph-filters input[type=search]{flex-basis:100%}
++}
+diff --git a/src/plus/history.ts b/src/plus/history.ts
+new file mode 100644
+index 0000000..bcc1efc
+--- /dev/null
++++ b/src/plus/history.ts
+@@ -0,0 +1,74 @@
++import {useSyncExternalStore} from 'react'
++import type {LibraryEntry,LocalProgress} from '../plugins/HostContext'
++import {pluginCommand} from '../plugins/client'
++
++export type Played=LibraryEntry & {lastProgress:LocalProgress & {completed?:boolean}}
++type Ref=Pick<LibraryEntry,'pluginId'|'mediaId'>
++export const keyOf=(e:Ref)=>JSON.stringify([e.pluginId,e.mediaId])
++const storage='plus.history.v1'
++type Prefs={paused:boolean,posters:boolean,hidden:Record<string,number>}
++function read():Prefs{
++ try{
++  const v=JSON.parse(localStorage.getItem(storage)||'{}')
++  return {paused:v.paused===true,posters:v.posters===true,hidden:v.hidden&&typeof v.hidden==='object'?v.hidden:{}}
++ }catch{return {paused:false,posters:false,hidden:{}}}
++}
++let prefs=read()
++const listeners=new Set<()=>void>()
++function subscribe(fn:()=>void){listeners.add(fn);return()=>{listeners.delete(fn)}}
++export function useHistoryPrefs(){return useSyncExternalStore(subscribe,()=>prefs)}
++let epoch=0
++const revisions=new Map<string,number>()
++export function historyRevision(e:Ref){return revisions.get(keyOf(e))||0}
++export function historyToken(e:Ref){return epoch+':'+historyRevision(e)}
++export function historyPaused(){return prefs.paused}
++export function changeHistory(values:Partial<Prefs>){
++ const next={...prefs,...values}
++ localStorage.setItem(storage,JSON.stringify(next))
++ if(next.paused!==prefs.paused)epoch++
++ prefs=next
++ listeners.forEach(fn=>fn())
++}
++export function playedEntries(library:LibraryEntry[],hidden:Prefs['hidden']){
++ return library.filter((e):e is Played=>!!e.lastProgress&&Number.isFinite(e.lastProgress.at)&&
++  !(hidden[keyOf(e)]>=e.lastProgress.at)).sort((a,b)=>b.lastProgress.at-a.lastProgress.at)
++}
++export function dayKey(date:Date){
++ return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')
++}
++export function done({lastProgress:p}:Played){
++ return !!p.completed||!!p.durationSec&&p.positionSec>=p.durationSec*.9
++}
++// One ordered stream for local progress and explicit deletions across mounted tabs.
++let tail=Promise.resolve()
++function serial(task:()=>Promise<void>){
++ const result=tail.then(task)
++ tail=result.catch(()=>{})
++ return result
++}
++export function saveHistory(e:Ref,token:string,write:()=>Promise<void>){
++ return serial(async()=>{
++  if(!prefs.paused&&token===historyToken(e))await write()
++ })
++}
++export function removeHistory(entries:Played[],purge:boolean,refresh:()=>Promise<void>){
++ for(const e of entries)revisions.set(keyOf(e),(revisions.get(keyOf(e))||0)+1)
++ return serial(async()=>{
++  const hidden={...prefs.hidden}
++  if(!purge){
++   const at=Date.now()
++   for(const e of entries)hidden[keyOf(e)]=Math.max(at,e.lastProgress.at)
++   changeHistory({hidden})
++   return
++  }
++  try{
++   for(let i=0;i<entries.length;i+=500){
++    const batch=entries.slice(i,i+500)
++    const items=batch.map(({pluginId,mediaId})=>({pluginId,mediaId}))
++    await pluginCommand('library.history.remove',{items})
++    for(const e of batch)delete hidden[keyOf(e)]
++   }
++   changeHistory({hidden})
++  }finally{await refresh()}
++ })
++}
 diff --git a/src/plus/lease.ts b/src/plus/lease.ts
 new file mode 100644
 index 0000000..63ce028
@@ -3640,11 +4055,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..aa9f331
+index 0000000..32f1a60
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.5.1'
++export const hostVersion='0.5.2'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -4543,18 +4958,22 @@ index 0000000..ebc9bab
 + },[tabs,active,blocked,recent,env,available,host.ready])
 +}
 diff --git a/src/store.tsx b/src/store.tsx
-index d601386..2ebcbcd 100644
+index d601386..911f6c7 100644
 --- a/src/store.tsx
 +++ b/src/store.tsx
-@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
+@@ -3,10 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
  import { platform } from "./environment";
  import { setMobileImmersive, setSystemBarColor } from "./systemBars";
  import type { SourceStart } from "./plugins/sourceMatching";
 -export type Tab = "home" | "category" | "search" | "profile";
-+export type Tab = "downloads" | "home" | "speed" | "category" | "search" | "profile";
++export type Tab = "history" | "downloads" | "home" | "speed" | "category" | "search" | "profile";
  export type Theme = "dark" | "light";
  export type ThemePref = Theme | "system";
- export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "settings" } | { kind: "media"; pluginId: string; mediaId: string; start?: SourceStart } | { kind: "section"; pluginId: string; sectionId: string; title?: string } | { kind: "live"; pluginId: string } | { kind: "articles"; pluginId: string } | { kind: "article"; pluginId: string; articleId: string } | { kind: "feed"; pluginId: string } | { kind: "recommendations"; pluginId: string };
+-export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "settings" } | { kind: "media"; pluginId: string; mediaId: string; start?: SourceStart } | { kind: "section"; pluginId: string; sectionId: string; title?: string } | { kind: "live"; pluginId: string } | { kind: "articles"; pluginId: string } | { kind: "article"; pluginId: string; articleId: string } | { kind: "feed"; pluginId: string } | { kind: "recommendations"; pluginId: string };
++export type PageInput = { kind: "plugins"; focusId?: string } | { kind: "settings" } | { kind: "media"; pluginId: string; mediaId: string; historyStart?: "resume"|"restart"; start?: SourceStart } | { kind: "section"; pluginId: string; sectionId: string; title?: string } | { kind: "live"; pluginId: string } | { kind: "articles"; pluginId: string } | { kind: "article"; pluginId: string; articleId: string } | { kind: "feed"; pluginId: string } | { kind: "recommendations"; pluginId: string };
+ export type Page = PageInput & { key: string };
+ function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; } }
+ function useApplication() {
 @@ -22,9 +22,18 @@ function useApplication() {
    const [startPage, setStartPage] = useState<Tab>(() => { const value = read<string>("hpp.startPage", "home"); return ["home", "search", "category", "profile"].includes(value) ? value as Tab : "home"; });
    const [cardColumns, setCardColumns] = useState<number>(() => { const value = read<number>("hpp.cardColumns", 0); return [4, 5, 6, 7, 8].includes(value) ? value : 0; });
@@ -4956,9 +5375,109 @@ index 0000000..229042c
 +assert.throws(()=>formatOf(new TextEncoder().encode('<html>')))
 +assert.equal(manifest(list.replace('#EXTINF','#EXT-X-MAP:URI="'+base+'"\n#EXTINF'),base,'demo').ext,'mp4')
 +assert.deepEqual(manifest('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=600000\n'+part,base,'demo').variants,[part])
+diff --git a/tests/plus/history.mjs b/tests/plus/history.mjs
+new file mode 100644
+index 0000000..e1722e8
+--- /dev/null
++++ b/tests/plus/history.mjs
+@@ -0,0 +1,94 @@
++import {chromium} from 'playwright-core'
++import {build} from 'esbuild'
++import assert from 'node:assert/strict'
++const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
++ import {createRoot} from 'react-dom/client'
++ import HistoryPage from './src/plus/HistoryPage'
++ import * as historyAPI from './src/plus/history'
++ window.actions=[]
++ window.historyAPI=historyAPI
++ const make=(id,name,at,positionSec)=>({pluginId:id,mediaId:'movie',item:{id:'movie',title:name},lastProgress:{episodeId:'2',at,positionSec,durationSec:100}})
++ const sources=['a','b','c'].map(id=>({meta:{id,name:'Source '+id,mature:id==='c'},methods:['media.getDetail']}))
++ window.host={plugins:sources,sources:sources.slice(0,2),prefs:{mature:false},
++ library:[make('b','Yesterday',new Date(2024,1,29,23,59,59).getTime(),96),make('a','Today',+(localStorage.demoTime||=String(Date.now())),31),make('c','Private',Date.now(),10)],
++ refreshLibrary:async()=>{},put:async(...a)=>actions.push(['favorite',...a])}
++ const root=createRoot(document.querySelector('#root'))
++ window.mount=()=>root.render(<HistoryPage/>)
++ mount()
++`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},write:false,outdir:'out',bundle:true,plugins:[{name:'fixture',setup(b){
++ b.onResolve({filter:/\/(HostContext|MediaCards|client|store|state)$/},a=>a.path==='react-dom/client'?undefined:({path:a.path,namespace:'mock'}))
++ b.onLoad({filter:/.*/,namespace:'mock'},()=>({loader:'js',contents:`
++ export const useHost=()=>window.host,libraryKey=(a,b)=>JSON.stringify([a,b]),useAssetUrls=()=>[],
++ useStore=()=>({push:p=>actions.push(['play',p]),openVideoTab:(...a)=>actions.push(['tab',...a])}),
++ usePlus=()=>({options:{},data:{index:0,lists:[{name:'test'}]}}),rows=()=>[],tell=()=>{},
++ entry=(a,b)=>({id:a,title:b.title}),toggleQueueEntry=e=>actions.push(['queue',e.id]),
++ pluginCommand=async(a,p)=>{actions.push([a,p]);if(a==='library.history.remove')for(const row of host.library)if(p.items.some(x=>x.pluginId===row.pluginId))delete row.lastProgress},
++ pluginError=e=>e.message
++ `}))
++}}]})
++const browser=await chromium.launch({channel:'msedge',headless:true})
++try{
++ const p=await browser.newPage({viewport:{width:1000,height:800}})
++ p.setDefaultTimeout(3000)
++ p.on('pageerror',e=>console.error(e.message))
++ await p.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<style>*{box-sizing:border-box}body{margin:0;color:#fff;background:#191919;font:14px Arial}#root{height:100vh}button,input,select{font:inherit;color:inherit}</style><div id="root"></div>'}))
++ await p.goto('http://localhost/')
++ await p.addStyleTag({content:outputFiles.find(o=>o.path.endsWith('.css')).text})
++ await p.addScriptTag({content:outputFiles.find(o=>o.path.endsWith('.js')).text})
++ const cards=p.locator('.ph-list .ph-card')
++ const btn=name=>p.getByRole('button',{name,exact:true})
++ await cards.first().waitFor()
++ assert.deepEqual(await cards.locator('h3').allTextContents(),['Today','Yesterday'])
++ assert.equal(await p.getByText('Private').count(),0)
++ await p.getByLabel('搜索播放记录').fill('yEsT')
++ assert.equal(await cards.count(),1)
++ await btn('重置筛选').click()
++ await p.getByLabel('结束日期').fill('2024-02-29')
++ assert.deepEqual(await cards.locator('h3').allTextContents(),['Yesterday'])
++ await btn('重置筛选').click()
++ await p.getByLabel('观看状态').selectOption('done')
++ assert.equal(await cards.count(),1)
++ await btn('重置筛选').click()
++ await p.getByLabel('筛选来源').selectOption('a')
++ await cards.first().locator('.ph-cover').click({button:'middle'})
++ await cards.first().locator('.ph-cover').click()
++ await cards.first().getByText('从头播放').click()
++ await cards.first().getByRole('button',{name:'收藏',exact:true}).click()
++ assert.deepEqual(await p.evaluate(()=>actions.map(a=>a[1]?.historyStart||a[0])),['tab','resume','restart','favorite'])
++ await btn('海报').click()
++ await p.setViewportSize({width:580,height:780})
++ assert.equal(await p.evaluate(()=>document.querySelector('.ph-page').scrollWidth<=document.querySelector('.ph-page').clientWidth),true)
++ await btn('暂停记录').click()
++ await btn('恢复记录').waitFor()
++ await cards.first().getByRole('button',{name:'移除',exact:true}).click()
++ assert.equal(await cards.count(),0)
++ assert.equal(await p.evaluate(()=>host.library[1].lastProgress.positionSec),31)
++ await btn('重置筛选').click()
++ await btn('管理').click()
++ await btn('全选当前结果').click()
++ p.once('dialog',d=>d.dismiss())
++ await btn('清除所选进度').click()
++ assert.equal(await cards.count(),1)
++ p.once('dialog',d=>d.accept())
++ await btn('清除所选进度').click()
++ await p.waitForFunction(()=>!document.querySelector('.ph-card'))
++ assert.deepEqual(await p.evaluate(()=>actions.filter(a=>a[0]==='library.history.remove')),[['library.history.remove',{items:[{pluginId:'b',mediaId:'movie'}]}]])
++ await p.reload()
++ await p.addScriptTag({content:outputFiles.find(o=>o.path.endsWith('.js')).text})
++ await btn('恢复记录').waitFor()
++ assert.deepEqual(await cards.locator('h3').allTextContents(),['Yesterday'])
++ await p.evaluate(()=>{host.library[1].lastProgress.at=Date.now()+5000;host.library=[...host.library];mount()})
++ await p.waitForFunction(()=>document.querySelectorAll('.ph-list .ph-card').length===2)
++ assert.deepEqual(await p.evaluate(async()=>{
++  const api=window.historyAPI, e=host.library[0], log=[]
++  await api.saveHistory(e,api.historyToken(e),async()=>log.push('paused'))
++  api.changeHistory({paused:false})
++  const token=api.historyToken(e)
++  const stale=api.saveHistory(e,token,async()=>log.push('stale'))
++  await api.removeHistory([e],false,host.refreshLibrary)
++  await stale
++  await api.saveHistory(e,api.historyToken(e),async()=>log.push('new'))
++  return log
++ }),['new'])
++ console.log('History: order, privacy, dates, status, source, middle tab, restart, favorite, narrow layout, pause, hide, scoped clear and persistence passed')
++}finally{await browser.close()}
 diff --git a/tests/plus/mods.test.ts b/tests/plus/mods.test.ts
 new file mode 100644
-index 0000000..e520a7c
+index 0000000..c57a91a
 --- /dev/null
 +++ b/tests/plus/mods.test.ts
 @@ -0,0 +1,43 @@
@@ -4991,7 +5510,7 @@ index 0000000..e520a7c
 +const both=install(r,addon)
 +assert.throws(()=>remove(both,m.id),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.one',conflicts:['demo.list']})),/冲突/)
-+assert.throws(()=>install(r,read({...widget,minHost:'0.5.2'})),/宿主/)
++assert.throws(()=>install(r,read({...widget,minHost:'0.5.3'})),/宿主/)
 +assert.throws(()=>install(r,read({...widget,requires:{'demo.long':'2.0.0'}})),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.long',version:'2.0.0',requires:{'demo.list':'1.0.0'}})),/循环|类型/)
 +assert.equal(restore(JSON.stringify({[addon.id]:both[addon.id]})).registry[addon.id].enabled,false)
@@ -5007,10 +5526,10 @@ index 0000000..e520a7c
 +assert.throws(()=>read({...widget,name:'示'.repeat(12000)}),/过大/)
 diff --git a/tests/plus/playback.mjs b/tests/plus/playback.mjs
 new file mode 100644
-index 0000000..4683383
+index 0000000..be6526e
 --- /dev/null
 +++ b/tests/plus/playback.mjs
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,98 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -5022,24 +5541,24 @@ index 0000000..4683383
 + const plugin={meta:{id:'mock'},enabled:true,status:'ready',methods:[]}
 + window.requests=[]
 + createRoot(document.querySelector('#root')).render(<Detail plugin={plugin} mediaId="demo"
-+  start={window.beforePlay?undefined:{playlistId:'list',episodeId:'a',positionSec:17}}/>)
++  historyStart={window.intent} start={window.beforePlay?undefined:{playlistId:'list',episodeId:'a',positionSec:17}}/>)
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},write:false,bundle:true,plugins:[{name:'mock',setup(b){
 + b.onResolve({filter:/^\./},args=>args.importer.endsWith('PluginMediaDetail.tsx')?{path:'deps',namespace:'mock'}:undefined)
 + b.onLoad({filter:/.*/,namespace:'mock'},()=>({loader:'tsx',contents:`
 + const noop=()=>{}, detail={id:'demo',playlists:[{id:'list',episodes:[{id:'a',index:1},{id:'b',index:2}]}]}
-+ const host={prefs:{},library:[],plugins:[],watchMetadata:{}}
++ const host={prefs:{},refreshLibrary:noop,library:[],plugins:[],watchMetadata:{}}
 + export const Reading=noop,localReader=()=>false,entry=noop,enqueue=noop,save=noop,useHost=()=>host,libraryKey=String,usePlus=()=>({}),finish=noop,useAssetUrls=()=>[],
 +  useStore=()=>({setWatching:noop}),registerBackHandler=noop,isMobile=false,setMobileOrientation=noop,
 +  WatchBadge=()=>null,watchLabel=String,useObserveWatchCounts=noop,useWorkWatchStatus=()=>noop,
-+  buildCatalogue=noop,episodeIdentity=String,progressByEpisode=()=>new Map(),observedPlaybackStatus=noop,
-+  pluginCommand=noop,releaseMedia=id=>window.released=id,openPluginLink=async url=>{window.opened=url},pluginError=e=>e.message,
++  buildCatalogue=noop,episodeIdentity=String,progressByEpisode=()=>new Map(),observedPlaybackStatus=()=>'watched',
++  pluginCommand=async(a,p)=>{if(a==='library.progress.set')window.saved.push(p.positionSec)},releaseMedia=id=>window.released=id,openPluginLink=async url=>{window.opened=url},pluginError=e=>e.message,
 +  onPluginAuthSuccess=()=>noop,onPluginAuthFailure=()=>noop,playbackTiming=noop,
-+  takeTab=noop,initialPlaybackSelection=()=>({}),rememberPlaybackSelection=(_,s)=>s,
-+  pluginProgressReporter=()=>({pause:noop,select:noop}),peekMetadata=()=>detail,storeMetadata=noop,Notice=noop
++  historyRevision=()=>window.revision||0,historyPaused=()=>window.paused,historyToken=()=>'',saveHistory=(id,t,f)=>f(),takeTab=noop,initialPlaybackSelection=()=>({}),rememberPlaybackSelection=(_,s)=>s,
++  pluginProgressReporter=()=>({pause:noop,select:noop,update:noop,playing:noop}),peekMetadata=()=>detail,storeMetadata=noop,Notice=noop
 + export class NextEpisode{clear(){} take(){} stopWarm(){}}
 + export function usePluginRequests(){
 +  return Object.assign(async(method,p)=>{
-+   if(method==='library.progress.get')return null
++   if(method==='library.progress.get')return window.intent?{positionSec:41}:null
 +   window.requests.push([method,p.args?.playlistId,p.args?.episodeId])
 +   const choices={source:{streams:[]},originalPageUrl:'https://example.org/item'}
 +   if(!window.ready)throw Object.assign(Error('offline'),{playbackChoices:choices})
@@ -5082,11 +5601,36 @@ index 0000000..4683383
 + assert.equal(await fresh.evaluate(()=>window.opened),undefined)
 + await action(fresh)
 + assert.equal(await fresh.evaluate(()=>window.opened),'https://example.org/item')
++ for(const [intent,position] of [['resume',41],['restart',0]]){
++  const demo=await browser.newPage()
++  await demo.setContent('<div id="root"></div>')
++  await demo.evaluate(i=>{window.beforePlay=true;window.ready=true;window.intent=i},intent)
++  await demo.addScriptTag({content:outputFiles[0].text})
++  await demo.waitForFunction(()=>window.player?.media?.sessionId==='a',null,{timeout:3000})
++  assert.equal(await demo.evaluate(()=>player.position),position)
++  assert.deepEqual(await demo.evaluate(async()=>{
++   window.saved=[]
++   player.onPosition(4,100)
++   player.onPlaying()
++   window.paused=true
++   player.onPosition(6,100)
++   window.paused=false
++   player.onPosition(8,100)
++   await new Promise(r=>setTimeout(r,10))
++   window.revision=1
++   player.onPosition(12,100)
++   player.onStopped()
++   await new Promise(r=>setTimeout(r,10))
++   return saved
++  }),[8])
++  await demo.close()
++ }
++ console.log('History resume 41s, restart 0s passed')
 + console.log('Known and preplay original page, confirmation and session cleanup passed')
 +}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..84843fe
+index 0000000..d04448c
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
 @@ -0,0 +1,59 @@
@@ -5096,7 +5640,7 @@ index 0000000..84843fe
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
 +import {hostVersion} from '../../src/plus/mods.ts'
 +assert.equal(cfg.version,hostVersion)
-+assert.equal(hostVersion,'0.5.1')
++assert.equal(hostVersion,'0.5.2')
 +assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')

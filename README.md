@@ -1,12 +1,19 @@
-# HGhub Plus v0.5.1
+# HGhub Plus v0.5.2
 
-**[直接下载 Windows 64 位 · v0.5.1（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.1/HGhub-Plus-0.5.1-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.1) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.5.2（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.2/HGhub-Plus-0.5.2-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.2) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.5.1-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.5.2-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.5.2 更新内容
+
+- 左侧「待看」下方新增「播放记录」。复用本机片库，以片源和作品为单位显示最近一次观看，支持列表、海报、按天分组、标题搜索、时间范围、来源和观看状态筛选。
+- 点封面续播，中键开后台标签，悬停按 Q 加入或移出待看。可从头播放本集、收藏和批量管理。片源导航按上次观看时间展示尚未看完的作品。
+- 「移除」在 Plus 隐藏记录，保留原片库进度。再次观看会重新显示。「清除所选进度」将删除共享片库里所选作品的全部分集进度，操作前会再次确认。收藏和待看保留。
+- 「暂停记录」同时暂停 Plus 的本机续播进度写入。片源账号的记录由对应片源管理。
 
 ## 0.5.1 更新内容
 
@@ -53,7 +60,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.1** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.2** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 
