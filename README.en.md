@@ -6,6 +6,8 @@ Extract the archive and run HGhub Plus.exe. The two Source code archives are for
 
 [Changelog](CHANGELOG.md)
 
+Category and search results load roughly one screen ahead, up to two when scrolling quickly. Automatic pagination is limited to two concurrent requests and yields to low playback buffer.
+
 History groups recent playback by date. Filter by title, source, date or completion status. Click a cover to resume or choose restart. Removing an item hides it in Plus. Clearing progress deletes all episode positions for the selected titles in the shared library. Pausing history also pauses local resume updates.
 
 Speed checks continue across pages and reuse recent results for five minutes. Up to three pending tabs warm up one at a time when playback has enough buffer. This contacts the selected sources and may use data. The volume keys adjust by ten percentage points. Up also unmutes.

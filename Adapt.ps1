@@ -76,6 +76,8 @@ try{
   RequireSuccess 'mini player'
   node tests/plus/playback.mjs
   RequireSuccess 'playback retry'
+  node tests/plus/paging.mjs
+  RequireSuccess 'adaptive paging'
   node tests/plus/history.mjs
   RequireSuccess 'watch history'
   node tests/plus/tabs.mjs

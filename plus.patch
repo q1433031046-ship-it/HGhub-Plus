@@ -1539,7 +1539,7 @@ index 30ae2d7..3addec0 100644
    </BrowseFrame>;
  }
 diff --git a/src/plugins/BrowsePages.tsx b/src/plugins/BrowsePages.tsx
-index 4cf907b..68685ed 100644
+index 4cf907b..8ed0e44 100644
 --- a/src/plugins/BrowsePages.tsx
 +++ b/src/plugins/BrowsePages.tsx
 @@ -1,9 +1,17 @@
@@ -1658,7 +1658,7 @@ index 4cf907b..68685ed 100644
 +  const list=usePagedPlugin<MediaItem>({plugin:p,method:rule?"search.search":"catalog.list",args:rule?{query:rule.query}:{categoryId:category,filters:values,sort:sort||undefined},enabled:!!category});
 +  useEffect(()=>{let live=true;const cached=categoryTrees.get(p.meta.id);const load=cached?.revision===p.revision?Promise.resolve(cached.tree):metadata<Category[]>("call",{id:p.meta.id,method:"catalog.getCategories",args:{}});void load.then(r=>{if(live){categoryTrees.set(p.meta.id,{revision:p.revision,tree:r});setTree([...r,...extraCategories(p.meta.id)]);const selected=r.find(c=>c.id===initialCategory);setCategory(selected?.children?.[0]?.id||initialCategory||r[0]?.children?.[0]?.id||r[0]?.id||"");}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[p.meta.id,p.revision,metadata]);
 +  useEffect(()=>{let live=true;setValues({});setSort("");const c=tree.flatMap(c=>[c,...c.children||[]]).find(c=>c.id===category);setFilters(c?.filters||[]);setSorts(c?.sorts||[]);if(!rule&&category&&p.methods.includes("catalog.getFilters"))void metadata<{filters?:Filter[];sorts?:FilterOption[]}>("call",{id:p.meta.id,method:"catalog.getFilters",args:{categoryId:category}}).then(r=>{if(live){setFilters(r.filters||[]);setSorts(r.sorts||[]);}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[category]);
-+  return <><div className="hpp-category-tree">{tree.map(c=><div key={c.id}><button aria-pressed={category===c.id} className={category===c.id?"selected":""} onClick={()=>setCategory(c.id)}>{c.label}</button>{c.children?.map(child=><button key={child.id} aria-pressed={category===child.id} className={category===child.id?"selected":""} onClick={()=>setCategory(child.id)}>{child.label}</button>)}</div>)}</div><FilterControls filters={filters} values={values} change={setValues}/>{!!sorts.length&&<label>排序 <select aria-label="分类排序" value={sort} onChange={e=>setSort(e.target.value)}><option value="">默认</option>{sorts.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>}<Notice error={error||list.error||list.warning}/>{list.error&&<button onClick={list.retry}>重试分类</button>}{list.busy&&!list.page?<div className="hpp-skeleton"/>:<MediaCards filter onLimit={limitPages} key={category} pluginId={p.meta.id} items={ruleItems(list.page?.items||[],rule)} open={i=>open(p.meta.id,i.id)}/>}<PageLoadMore auto={!limited} next={list.page?.next} busy={list.busy} error={list.error} more={list.more}/></>;
++  return <><div className="hpp-category-tree">{tree.map(c=><div key={c.id}><button aria-pressed={category===c.id} className={category===c.id?"selected":""} onClick={()=>setCategory(c.id)}>{c.label}</button>{c.children?.map(child=><button key={child.id} aria-pressed={category===child.id} className={category===child.id?"selected":""} onClick={()=>setCategory(child.id)}>{child.label}</button>)}</div>)}</div><FilterControls filters={filters} values={values} change={setValues}/>{!!sorts.length&&<label>排序 <select aria-label="分类排序" value={sort} onChange={e=>setSort(e.target.value)}><option value="">默认</option>{sorts.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>}<Notice error={error||list.error||list.warning}/>{list.error&&<button onClick={list.retry}>重试分类</button>}{list.busy&&!list.page?<div className="hpp-skeleton"/>:<MediaCards filter onLimit={limitPages} key={category} pluginId={p.meta.id} items={ruleItems(list.page?.items||[],rule)} open={i=>open(p.meta.id,i.id)}/>}<PageLoadMore ahead auto={!limited} next={list.page?.next} busy={list.busy} error={list.error} more={list.more}/></>;
  }
  type SearchFailure = { message: string; cursor?: string };
  
@@ -1751,6 +1751,15 @@ index 4cf907b..68685ed 100644
        {!submitted?<div className="refined-search-idle"><div className="refined-search-recents">
          {!!history.length&&<section className="mt-1 a-rise" aria-label="搜索历史">
            <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-on">搜索历史</span><button onClick={()=>setHistory([])} className="text-[11px] text-dim pressable">清空</button></div>
+@@ -229,7 +289,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+         {!visibleGroups.length&&(loading?<div className="flex justify-center py-12"><div className="w-8 h-8 spinner" aria-label="正在搜索"/></div>:<div className="py-12 text-center text-mut"><ISearch size={26} className="mx-auto mb-3"/><p className="text-sm">没有找到相关内容</p><p className="text-xs text-dim mt-2">换个关键词或片源试试</p></div>)}
+         {activeSources.map(p => {
+           const failure = errors[p.meta.id];
+-          return <section key={p.meta.id}><Notice error={(!aggregate&&failure?.message)||warnings[p.meta.id]||""}/>{!aggregate&&failure&&<button className="text-primary text-xs py-3" onClick={()=>void load(p,submitted,epoch.current,failure.cursor)}>重试搜索</button>}{pages[p.meta.id]?.next&&<PageLoadMore next={pages[p.meta.id].next} busy={!!busy[p.meta.id]} error={failure?.message||""} more={()=>void load(p,submitted,epoch.current,pages[p.meta.id].next||undefined)} label={`加载更多 · ${p.meta.name}`}/>}</section>;
++          return <section key={p.meta.id}><Notice error={(!aggregate&&failure?.message)||warnings[p.meta.id]||""}/>{!aggregate&&failure&&<button className="text-primary text-xs py-3" onClick={()=>void load(p,submitted,epoch.current,failure.cursor)}>重试搜索</button>}{pages[p.meta.id]?.next&&<PageLoadMore ahead next={pages[p.meta.id].next} busy={!!busy[p.meta.id]} error={failure?.message||""} more={()=>load(p,submitted,epoch.current,pages[p.meta.id].next||undefined)} label={`加载更多 · ${p.meta.name}`}/>}</section>;
+         })}
+       </>}
+     </div>
 diff --git a/src/plugins/FeedPage.tsx b/src/plugins/FeedPage.tsx
 index 81a9fb0..e2b8828 100644
 --- a/src/plugins/FeedPage.tsx
@@ -2541,6 +2550,120 @@ index 0d8d0b8..11ae294 100644
 -export const pendingUpdates = (state: UpdateState) => state.items.filter(item => ["available", "deferred"].includes(item.status));
 +export const pendingUpdates = (state: UpdateState) => state.items.filter(item => !state.paused?.includes(item.id) && ["available", "deferred"].includes(item.status));
  export async function tickPluginUpdates() { return pluginCommand<UpdateState>("updates.tick", { requestId: crypto.randomUUID() }); }
+diff --git a/src/plugins/usePagedPlugin.tsx b/src/plugins/usePagedPlugin.tsx
+index 270d637..241a5e5 100644
+--- a/src/plugins/usePagedPlugin.tsx
++++ b/src/plugins/usePagedPlugin.tsx
+@@ -38,17 +38,101 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args
+   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };
+ }
+ 
+-export function PageLoadMore({ next, busy, error, more, label = "加载更多", auto = true }: {
+-  next?: string | null; busy: boolean; error: string; more: () => void; label?: string; auto?: boolean;
++// Limit automatic page requests across visible results. Recheck the distance
++// before dispatch: an earlier source may have moved the other sentinels.
++const scrollSelector = ".hpp-scroll,.refined-search-scroll";
++const pendingPages = new Set<() => Promise<void> | undefined>();
++let inFlight = 0;
++function drainPages() {
++  while (inFlight < 2 && pendingPages.size) {
++    const run = pendingPages.values().next().value!;
++    pendingPages.delete(run);
++    const request = run();
++    if (!request) continue;
++    inFlight++;
++    void request.finally(() => { inFlight--; drainPages(); });
++  }
++}
++
++function playbackNeedsData() {
++  for (const v of document.querySelectorAll("video")) {
++    if (v.seeking) return true;
++    if (v.ended || v.paused) continue;
++    if (v.readyState < 3) return true;
++    let ahead = 0;
++    for (let i = 0; i < v.buffered.length; i++) {
++      if (v.buffered.start(i) <= v.currentTime) ahead = Math.max(ahead, v.buffered.end(i) - v.currentTime);
++    }
++    if (ahead < 5 && !(v.duration - v.currentTime < 5)) return true;
++  }
++  return false;
++}
++
++export function PageLoadMore({ next, busy, error, more, label = "加载更多", auto = true, ahead = false }: {
++  next?: string | null; busy: boolean; error: string; more: () => void | Promise<void>; label?: string; auto?: boolean; ahead?: boolean;
+ }) {
+-  const sentinel = useRef<HTMLDivElement>(null), latest = useRef(more); latest.current = more;
++  const sentinel = useRef<HTMLDivElement>(null), latest = useRef(more);
++  const lastPosition = useRef<number | null>(null);
++  latest.current = more;
+   useEffect(() => {
+     const node = sentinel.current;
++    if (!next) lastPosition.current = null;
+     if (!auto || !node || !next || busy || error) return;
++    const root = node.closest<HTMLElement>(scrollSelector);
++    if (!ahead || !root) {
++      const observer = new IntersectionObserver(entries => {
++        if (entries.some(entry => entry.isIntersecting)) void latest.current();
++      }, { root, rootMargin: "0px 0px 120px 0px" });
++      observer.observe(node);
++      return () => observer.disconnect();
++    }
++    let prior = root.scrollTop, stamp = 0, fastUntil = 0, frame = 0, fired = false;
++    function dispatch() {
++      if (fired || document.hidden || !node?.isConnected || !root?.clientHeight ||
++          node.closest('[hidden],[inert]') || !node.getClientRects().length) return;
++      const distance = node.getBoundingClientRect().top - root.getBoundingClientRect().bottom;
++      const threshold = root.clientHeight * (performance.now() < fastUntil ? 2 : 1);
++      if (distance > threshold || (distance > 120 && playbackNeedsData())) return;
++      // Never follow a chain of short or filtered pages while stationary.
++      if (lastPosition.current !== null && root.scrollTop <= lastPosition.current) return;
++      lastPosition.current = root.scrollTop;
++      fired = true;
++      return Promise.resolve(latest.current());
++    }
++    function schedule() {
++      if (frame || fired) return;
++      frame = requestAnimationFrame(() => {
++        frame = 0;
++        pendingPages.add(dispatch);
++        drainPages();
++      });
++    }
++    const scroll = () => {
++      const now = performance.now(), delta = root.scrollTop - prior;
++      if (stamp && delta > 0 && delta / Math.max(1, now - stamp) > 1.25) fastUntil = now + 250;
++      stamp = now;
++      prior = root.scrollTop;
++      if (delta > 0) schedule();
++      else if (delta < 0) { fastUntil = 0; lastPosition.current = null; pendingPages.delete(dispatch); }
++    };
++    const resize = new ResizeObserver(schedule);
++    resize.observe(root);
+     const observer = new IntersectionObserver(entries => {
+-      if (entries.some(entry => entry.isIntersecting)) latest.current();
+-    }, { root: node.closest(".hpp-scroll"), rootMargin: "0px 0px 120px 0px" });
+-    observer.observe(node); return () => observer.disconnect();
+-  }, [next, busy, error, auto]);
+-  return <><div ref={sentinel} className="hpp-page-sentinel" aria-hidden="true"/><button className="hpp-more" disabled={busy || !next} onClick={more}>{busy ? "正在加载…" : next ? label : "没有更多内容"}</button></>;
++      if (entries.some(e => e.isIntersecting)) schedule();
++    }, {root, rootMargin:'0px 0px 120px 0px'});
++    observer.observe(node);
++    root.addEventListener('scroll', scroll, {passive:true});
++    document.addEventListener('visibilitychange', schedule);
++    return () => {
++      fired = true;
++      observer.disconnect(); resize.disconnect(); cancelAnimationFrame(frame);
++      pendingPages.delete(dispatch);
++      root.removeEventListener('scroll', scroll);
++      document.removeEventListener('visibilitychange', schedule);
++    };
++  }, [next, busy, error, auto, ahead]);
++  return <><div ref={sentinel} className="hpp-page-sentinel" aria-hidden="true"/><button className="hpp-more" disabled={busy || !next} onClick={()=>{
++    if (ahead) lastPosition.current = sentinel.current?.closest(scrollSelector)?.scrollTop ?? null;
++    void more();
++  }}>{busy ? "正在加载…" : next ? label : "没有更多内容"}</button></>;
+ }
 diff --git a/src/plus/Cards.tsx b/src/plus/Cards.tsx
 new file mode 100644
 index 0000000..7a11caa
@@ -5524,6 +5647,97 @@ index 0000000..c57a91a
 +assert.throws(()=>read({...widget,permissions:['network']}))
 +assert.throws(()=>read({...widget,api:1}))
 +assert.throws(()=>read({...widget,name:'示'.repeat(12000)}),/过大/)
+diff --git a/tests/plus/paging.mjs b/tests/plus/paging.mjs
+new file mode 100644
+index 0000000..ed5fc95
+--- /dev/null
++++ b/tests/plus/paging.mjs
+@@ -0,0 +1,85 @@
++import {chromium} from 'playwright-core'
++import {build} from 'esbuild'
++import assert from 'node:assert/strict'
++const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
++ import {createRoot} from 'react-dom/client'
++ import {useState} from 'react'
++ import {PageLoadMore} from './src/plugins/usePagedPlugin'
++ function Source({index}){
++  const [page,setPage]=useState(1)
++  const [busy,setBusy]=useState(false)
++  return <PageLoadMore ahead next={String(page)} busy={busy} error={window.config.failed?'offline':''} auto={!window.config.manual} more={async()=>{
++   const root=document.querySelector('#list')
++   window.calls.push([index,page,1800-root.scrollTop])
++   window.peak=Math.max(window.peak,++window.active)
++   setBusy(true)
++   await new Promise(r=>setTimeout(r,100))
++   window.active--
++   setPage(n=>n+1)
++   setBusy(false)
++  }}/>
++ }
++ const root=createRoot(document.querySelector('#root'))
++ window.demo=(config)=>{
++  window.config=config;window.calls=[];window.active=window.peak=0
++  root.render(<div key={++window.round} id="list" className={config.count?'refined-search-scroll':'hpp-scroll'} style={{height:600,overflow:'auto'}}>
++   <div id="first" style={{height:2400}}/>{Array.from({length:config.count||1},(_,i)=><Source index={i} key={i}/>)}
++  </div>)
++ }
++ window.round=0
++`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},write:false,bundle:true,plugins:[{name:'demo',setup(b){
++ b.onResolve({filter:/^\.\/(client|usePluginRequests)$/},a=>({path:a.path,namespace:'mock'}))
++ b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const pluginError=String,usePluginRequests=()=>null'}))
++}}]})
++const browser=await chromium.launch({channel:'msedge',headless:true})
++try{
++ const p=await browser.newPage({viewport:{width:1024,height:720}})
++ p.setDefaultTimeout(2400)
++ await p.setContent('<div id="root"></div>')
++ await p.addScriptTag({content:outputFiles[0].text})
++ async function setup(config={}){
++  await p.evaluate(c=>{document.querySelector('video')?.remove();demo(c)},config)
++  await p.waitForTimeout(100)
++ }
++ async function move(distance){
++  await p.evaluate(x=>document.querySelector('#list').scrollTop=1800-x,distance)
++  await p.waitForTimeout(70)
++ }
++ const calls=()=>p.evaluate(()=>window.calls)
++ await setup()
++ await p.evaluate(()=>window.original=document.querySelector('#first'))
++ await move(650)
++ await p.waitForTimeout(450)
++ await move(595)
++ await p.waitForTimeout(350)
++ assert.deepEqual(await calls(),[[0,1,595]])
++ assert.ok(await p.evaluate(()=>original===document.querySelector('#first')&&document.querySelector('#list').scrollTop===1205))
++ await setup()
++ await move(1400);await move(1080)
++ await p.waitForTimeout(240)
++ assert.deepEqual(await calls(),[[0,1,1080]])
++ await setup({count:6})
++ await move(1300);await move(450)
++ await p.waitForFunction(()=>calls.length===6&&active===0)
++ assert.equal(await p.evaluate(()=>window.peak),2)
++ assert.equal(new Set((await calls()).map(x=>x[0])).size,6)
++ await setup({manual:true})
++ await move(60)
++ assert.equal((await calls()).length,0)
++ await p.locator('button').click()
++ await p.waitForTimeout(180)
++ assert.equal((await calls()).length,1)
++ await setup({failed:true});await move(0)
++ assert.equal((await calls()).length,0)
++ await setup()
++ await p.evaluate(()=>document.querySelector('#list').inert=true)
++ await move(70)
++ assert.equal((await calls()).length,0)
++ await setup()
++ await p.evaluate(()=>Object.defineProperties(document.body.appendChild(document.createElement('video')),{paused:{value:false},readyState:{value:2}}))
++ await move(450)
++ assert.equal((await calls()).length,0)
++ await move(100)
++ assert.equal((await calls()).length,1)
++ console.log('Paging: 600px viewport normal 595px / fast 1080px, stationary one page, 6 sources peak 2, manual/error/inert/low buffer, scroll and original node retained')
++}finally{await browser.close()}
 diff --git a/tests/plus/playback.mjs b/tests/plus/playback.mjs
 new file mode 100644
 index 0000000..be6526e
