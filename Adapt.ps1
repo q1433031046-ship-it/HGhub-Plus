@@ -58,6 +58,10 @@ try{
  RequireSuccess 'mod API'
  node tests/plus/plus.test.ts
  RequireSuccess 'host behavior'
+ node tests/plus/discovery.test.ts
+ RequireSuccess 'discovery'
+ node tests/plus/downloads.test.ts
+ RequireSuccess 'media validation'
  if($CheckOnly){return "Patch checks passed for $Tag. Build not requested."}
  $priorTarget=$env:CARGO_TARGET_DIR
  try{
@@ -74,6 +78,10 @@ try{
   RequireSuccess 'playback retry'
   node tests/plus/controls.mjs
   RequireSuccess 'player controls'
+  node tests/plus/reading.mjs
+  RequireSuccess 'reader'
+  node tests/plus/download-ui.mjs
+  RequireSuccess 'downloads'
   pnpm app:build --no-bundle
   RequireSuccess 'host build'
   cargo test --locked --release --manifest-path src-tauri/Cargo.toml
@@ -86,5 +94,3 @@ try{
   $receipt
  }finally{$env:CARGO_TARGET_DIR=$priorTarget}
 }finally{Pop-Location}
-
-

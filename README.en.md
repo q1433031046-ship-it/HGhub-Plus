@@ -1,10 +1,14 @@
-# HGhub Plus v0.4.0
+# HGhub Plus v0.5.0
 
-**[Download Windows x64 ZIP · v0.4.0](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.4.0/HGhub-Plus-0.4.0-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.0](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.0/HGhub-Plus-0.5.0-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Middle-click a queue row for the mini player or use + Tab for a background tab. Hover over a clipped poster title to read it in full. Search suggestions stay local unless you opt into online suggestions, which send your input to up to two selected sources. Settings include custom title exclusions. Downloads support direct media and selected unencrypted single-track HLS VOD. Use an NTFS folder. Closing the app cancels unfinished jobs. No source plugins or personal configuration are included.
+
+This release also fixes queue focus after seeking, selection across lists, and late results after clearing speed history or disabling scheduled checks.
 
 Press E for watchlists. Choose a list, use Q to add or remove, and highlight an entry with the arrow keys and press Enter to play. The queue shows recent list latency. Opening Speed enables five-minute polling on first use. Disable polling there, add a network label or clear the last 30 runs. The player displays session throughput, supports horizontal mirroring and can save supported direct files where permitted. Hold either horizontal arrow for a temporary speed boost, and use up/down for volume.
 
@@ -18,7 +22,7 @@ Back up your profile and close the original client first. Extract the archive to
 
 Open Speed in the sidebar for automatic list checks and ranked results. Choose custom dates, optionally hide titles marked as AI short dramas, and middle-click covers to add background tabs without starting playback. Mini player behavior is independently configurable.
 
-Go back during playback to keep watching in a floating player. Drag the video to move, drag the upper left corner to resize and double-click to restore. Home closes the player. Arrow keys seek +3s / −5s. Open the original page from details or playback when available.
+Go back during playback to keep watching in a floating player. Drag the video to move, drag the upper left corner to resize and double-click to restore. The mini player stays visible on Home until closed. Arrow keys seek +3s / −5s. Open the original page from details or playback when available.
 
 Hover and press Q to queue a card. Use R to rotate and 0 to reset during playback. The mod manager supports local declarative packages, rollback and safe mode. No general-purpose third-party script execution is provided. Noncommercial use only.
 
