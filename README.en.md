@@ -6,7 +6,7 @@ Extract the archive and run HGhub Plus.exe. The two Source code archives are for
 
 [Changelog](CHANGELOG.md)
 
-Version 0.5.8 resumes paused videos when you select a title or poster, press Enter in the queue, or choose Play All. This works in both the full and mini player. Switching tabs still preserves pause.
+Version 0.5.8 resumes paused videos when you select a title or poster, press Enter in the queue, or choose Play All. This works in both the full and mini player. Switching tabs still preserves pause. Failed covers can be retried individually in categories, search and the queue. Background tabs leave the strip in place. Use the wheel to scroll, arrows to focus, Enter to select and Delete to close. Large plugin media segments now stay binary during transfer.
 
 Version 0.5.7 keeps your latest episode or playlist selection when an earlier lookup finishes late. Queue autoplay resumes paused tabs in both the main and mini player. Switching tabs manually preserves pause.
 
