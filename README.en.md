@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.6
+# HGhub Plus v0.5.7
 
-**[Download Windows x64 ZIP · v0.5.6](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.6/HGhub-Plus-0.5.6-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.7](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.7/HGhub-Plus-0.5.7-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Version 0.5.7 keeps your latest episode or playlist selection when an earlier lookup finishes late. Queue autoplay resumes paused tabs in both the main and mini player. Switching tabs manually preserves pause.
 
 Version 0.5.6 fixes keyboard selection in long queues, independent list controls, replay of finished items and Escape handling across tabs. Mini player placement now survives track changes and restores for the current session. Episode lookup retries one transient failure. Reload fetches fresh details and looks for the selected episode again.
 

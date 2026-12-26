@@ -1,12 +1,17 @@
-# HGhub Plus v0.5.6
+# HGhub Plus v0.5.7
 
-**[直接下载 Windows 64 位 · v0.5.6（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.6/HGhub-Plus-0.5.6-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.6) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.5.7（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.7/HGhub-Plus-0.5.7-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.7) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.5.6-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.5.7-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.5.7 更新内容
+
+- 查找分集或网络重试期间，手动选集、切线路后，之前的请求即使晚到也不会再切走当前视频或弹出旧错误。
+- 队列连播到已经打开并暂停的标签时，大播放器和小窗都会从暂停位置继续。普通切换标签仍保留暂停状态，连播后也可以随时手动暂停。
 
 ## 0.5.6 更新内容
 
@@ -90,7 +95,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.6** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.7** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 
