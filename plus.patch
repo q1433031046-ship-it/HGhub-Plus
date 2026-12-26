@@ -896,7 +896,7 @@ index 0000000..a5c320d
 +    }
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..f6f2917 100644
+index 5b5d679..3235349 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -905,7 +905,7 @@ index 5b5d679..f6f2917 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.5.7",
++  "version": "0.5.8",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -2052,7 +2052,7 @@ index 5abaabd..570ba5b 100644
      cover={item.cover ? urls[index++] : undefined} onOpen={() => open(item)}/>)}</>;
  }
 diff --git a/src/plugins/PluginMediaDetail.tsx b/src/plugins/PluginMediaDetail.tsx
-index 8fa43a7..cad55b7 100644
+index 8fa43a7..7fa79af 100644
 --- a/src/plugins/PluginMediaDetail.tsx
 +++ b/src/plugins/PluginMediaDetail.tsx
 @@ -1,8 +1,12 @@
@@ -2154,7 +2154,7 @@ index 8fa43a7..cad55b7 100644
 +    if (!queued || !intent || intent.entry !== queued || handledRequest.current === intent) return;
 +    handledRequest.current = intent;
 +    const video = playerRoot.current?.querySelector("video");
-+    if (video && (video.ended || (intent.continuing && video.paused))) setPlayIntent(v=>v+1);
++    if (video && (video.ended || video.paused)) setPlayIntent(v=>v+1);
 +  }, [state.playRequest, queued]);
 +  const tabPlayback=!homePreview&&app.videoTabs?.some(t=>t.key===(app.dock||app.stack.at(-1))?.key&&t.pluginId===plugin.meta.id&&t.mediaId===mediaId&&t.episode===entryEpisodeId)
 +  const [fullPlayback, setFullPlayback] = useState(!!historyStart||!!start||!!queued||!!tabPlayback);
@@ -4361,11 +4361,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..c1f27ed
+index 0000000..8e3c2d9
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.5.7'
++export const hostVersion='0.5.8'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -4872,7 +4872,7 @@ index 0000000..8010b3e
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
 new file mode 100644
-index 0000000..412dd64
+index 0000000..1951e21
 --- /dev/null
 +++ b/src/plus/state.ts
 @@ -0,0 +1,140 @@
@@ -4897,7 +4897,7 @@ index 0000000..412dd64
 +const normal:Zone='normal'
 +const boot=startup()
 +const flags={zones:boot.zones}
-+let state:{registry:Registry,safe:boolean,errors:string[],zone:Zone,options:Options,groups:Record<string,Zone>,data:Data,panel:string,msg:string,active?:Entry,playRequest?:{entry:Entry,continuing:boolean},seen:string[],fail:number,pick:string,epoch:number}={
++let state:{registry:Registry,safe:boolean,errors:string[],zone:Zone,options:Options,groups:Record<string,Zone>,data:Data,panel:string,msg:string,active?:Entry,playRequest?:{entry:Entry},seen:string[],fail:number,pick:string,epoch:number}={
 + ...boot,zone:normal,options:optionsFor(boot.registry,boot.safe,flags),groups:read('plus.groups',{}),data:load(normal),panel:'',msg:'',seen:[],fail:0,pick:'',epoch:0
 +}
 +const listeners=new Set<()=>void>()
@@ -4991,7 +4991,7 @@ index 0000000..412dd64
 + if(!route)return
 + if(!continuing){forced=undefined;playingList=state.data.index}
 + const replace=!!state.active
-+ set({active:e,playRequest:{entry:e,continuing},seen:continuing?state.seen:[],fail:continuing?state.fail:0,panel:''})
++ set({active:e,playRequest:{entry:e},seen:continuing?state.seen:[],fail:continuing?state.fail:0,panel:''})
 + save({cursor:e.id})
 + route(e,replace)
 +}
@@ -5948,7 +5948,7 @@ index 0000000..e1722e8
 +}finally{await browser.close()}
 diff --git a/tests/plus/mods.test.ts b/tests/plus/mods.test.ts
 new file mode 100644
-index 0000000..360bfac
+index 0000000..2d6a0e5
 --- /dev/null
 +++ b/tests/plus/mods.test.ts
 @@ -0,0 +1,43 @@
@@ -5981,7 +5981,7 @@ index 0000000..360bfac
 +const both=install(r,addon)
 +assert.throws(()=>remove(both,m.id),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.one',conflicts:['demo.list']})),/冲突/)
-+assert.throws(()=>install(r,read({...widget,minHost:'0.5.8'})),/宿主/)
++assert.throws(()=>install(r,read({...widget,minHost:'0.5.9'})),/宿主/)
 +assert.throws(()=>install(r,read({...widget,requires:{'demo.long':'2.0.0'}})),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.long',version:'2.0.0',requires:{'demo.list':'1.0.0'}})),/循环|类型/)
 +assert.equal(restore(JSON.stringify({[addon.id]:both[addon.id]})).registry[addon.id].enabled,false)
@@ -6195,7 +6195,7 @@ index 0000000..56a3899
 +}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..4d74e56
+index 0000000..dfeebfa
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
 @@ -0,0 +1,59 @@
@@ -6205,7 +6205,7 @@ index 0000000..4d74e56
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
 +import {hostVersion} from '../../src/plus/mods.ts'
 +assert.equal(cfg.version,hostVersion)
-+assert.equal(hostVersion,'0.5.7')
++assert.equal(hostVersion,'0.5.8')
 +assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')
@@ -6260,10 +6260,10 @@ index 0000000..4d74e56
 +assert.ok(perms.includes('core:window:allow-destroy'),'Tauri close listener calls destroy after confirmation')
 diff --git a/tests/plus/queue-player.mjs b/tests/plus/queue-player.mjs
 new file mode 100644
-index 0000000..95a3da8
+index 0000000..86708b2
 --- /dev/null
 +++ b/tests/plus/queue-player.mjs
-@@ -0,0 +1,396 @@
+@@ -0,0 +1,436 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -6657,6 +6657,46 @@ index 0000000..95a3da8
 +  await p.keyboard.press('e')
 +  await p.waitForTimeout(160)
 +  assert.ok(await p.evaluate(()=>second.isConnected&&second.paused&&requests.length===2))
++ })
++ for(const mode of ['title','same','poster','enter','all','mini'])await test('explicit resume '+mode,async(p,rows,tab)=>{
++  const i=mode==='all'?0:1
++  await p.evaluate(()=>q.save({auto:false}))
++  await rows.nth(i).click(mid)
++  await tab(i?'two':'one').click()
++  await playing(p)
++  const pos=await p.evaluate(()=>{
++   window.targetVideo=document.querySelector('video')
++   targetVideo.pause()
++   return targetVideo.currentTime
++  })
++  await p.keyboard.press('e')
++  if(mode!=='same'){
++   await rows.nth(1-i).click()
++   await playing(p)
++   if(mode==='mini'){
++    await p.keyboard.press('/')
++    await p.locator('.plus-mini video').waitFor()
++   }
++   await p.keyboard.press('e')
++  }
++  if(mode==='all')await p.getByText('播放全部',{exact:true}).click()
++  else if(mode==='poster'){
++   await p.getByText('海报模式',{exact:true}).click()
++   await p.locator('.pq-poster').nth(i).click()
++  }else if(mode==='enter'){
++   await rows.nth(i).hover()
++   await p.locator('[data-selected=true] .pq-title').filter({hasText:'two'}).waitFor()
++   await p.keyboard.press('Enter')
++  }else await rows.nth(i).click()
++  await p.waitForFunction(pos=>targetVideo.isConnected&&!targetVideo.paused&&targetVideo.currentTime>pos+.05,pos,{timeout:1200})
++  assert.deepEqual(await p.evaluate(()=>[
++   requests.length,releases.length,[...document.querySelectorAll('video')].filter(v=>!v.paused).length,
++   (app.dock||app.stack.at(-1))?.mediaId,!!app.dock
++  ]),[mode==='same'?1:2,0,1,i?'two':'one',mode==='mini'])
++  await p.evaluate(()=>targetVideo.pause())
++  await p.keyboard.press('e')
++  await p.waitForTimeout(120)
++  assert.ok(await p.evaluate(()=>targetVideo.isConnected&&targetVideo.paused))
 + })
 + assert.deepEqual(failed,[])
 +}finally{await browser.close()}

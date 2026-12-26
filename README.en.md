@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.7
+# HGhub Plus v0.5.8
 
-**[Download Windows x64 ZIP · v0.5.7](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.7/HGhub-Plus-0.5.7-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.8](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.8/HGhub-Plus-0.5.8-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Version 0.5.8 resumes paused videos when you select a title or poster, press Enter in the queue, or choose Play All. This works in both the full and mini player. Switching tabs still preserves pause.
 
 Version 0.5.7 keeps your latest episode or playlist selection when an earlier lookup finishes late. Queue autoplay resumes paused tabs in both the main and mini player. Switching tabs manually preserves pause.
 
