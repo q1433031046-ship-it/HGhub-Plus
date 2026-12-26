@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.3
+# HGhub Plus v0.5.4
 
-**[Download Windows x64 ZIP · v0.5.3](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.3/HGhub-Plus-0.5.3-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.4](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.4/HGhub-Plus-0.5.4-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+The mini player now shares the active tab when the queue advances. Queue rows stay in place when the tab bar appears. Click a poster to play, middle-click to open a background tab, and press Space after selecting a tab to pause or resume. Explicit episode selections carry through to preloading and playback.
 
 Category and search results load roughly one screen ahead, up to two when scrolling quickly. Automatic pagination is limited to two concurrent requests and yields to low playback buffer.
 

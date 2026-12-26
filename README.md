@@ -1,12 +1,19 @@
-# HGhub Plus v0.5.3
+# HGhub Plus v0.5.4
 
-**[直接下载 Windows 64 位 · v0.5.3（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.3/HGhub-Plus-0.5.3-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.3) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.5.4（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.4/HGhub-Plus-0.5.4-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.4) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.5.3-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.5.4-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.5.4 更新内容
+
+- 小窗连播和手动换片都使用对应的播放标签。点标签还原时沿用当前播放器，关掉最后一个播放标签后停止播放。
+- 在队列里第一次用中键开标签时，列表位置保持不变。左键点海报或标题即可播放，中键只开后台标签。
+- 同一作品的不同分集可单独打开。明确选择的集数优先于历史记录，预加载也跟随选集。
+- 用鼠标选中播放标签后，可以直接按空格暂停或继续。
 
 ## 0.5.3 更新内容
 
@@ -67,7 +74,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.3** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.4** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 

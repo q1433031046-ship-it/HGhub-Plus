@@ -74,6 +74,8 @@ try{
   RequireSuccess 'UI'
   node tests/plus/dock.mjs
   RequireSuccess 'mini player'
+  node tests/plus/queue-player.mjs
+  RequireSuccess 'queue and player integration'
   node tests/plus/playback.mjs
   RequireSuccess 'playback retry'
   node tests/plus/paging.mjs
