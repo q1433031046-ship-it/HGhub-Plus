@@ -896,7 +896,7 @@ index 0000000..a5c320d
 +    }
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..5298622 100644
+index 5b5d679..dcc133e 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -905,7 +905,7 @@ index 5b5d679..5298622 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.5.4",
++  "version": "0.5.5",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -2051,7 +2051,7 @@ index 5abaabd..570ba5b 100644
      cover={item.cover ? urls[index++] : undefined} onOpen={() => open(item)}/>)}</>;
  }
 diff --git a/src/plugins/PluginMediaDetail.tsx b/src/plugins/PluginMediaDetail.tsx
-index 8fa43a7..4e85736 100644
+index 8fa43a7..90e765c 100644
 --- a/src/plugins/PluginMediaDetail.tsx
 +++ b/src/plugins/PluginMediaDetail.tsx
 @@ -1,8 +1,12 @@
@@ -2318,42 +2318,78 @@ index 8fa43a7..4e85736 100644
        }
      } finally { if (n === sequence.current) { transitioning.current = false; setBusy(false); } }
    };
-@@ -289,21 +388,27 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -282,28 +381,57 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+   }, [start, !!detail, active, canPlay]);
+   const autoStarted = useRef(false);
+   useEffect(() => {
+-    if (!playbackRequested || (!detail && !entryEpisodeId) || start || !active || !canPlay || autoStarted.current) return;
++    if (!playbackRequested || (!detail && !(homePreview && entryEpisodeId)) || start || !active || !canPlay || autoStarted.current) return;
+     autoStarted.current = true;
+     if (homePreview && entryEpisodeId) { void play({ id: entryEpisodeId, index: 1 }, "play", undefined); return; }
+     if (!detail) return;
      let live = true;
      void (async () => {
        const resume = entry?.lastProgress;
 -      let list = (resume && resumeList(detail, resume)) || detail.playlists[0];
 -      if (!list) { setError("暂无可播放分集"); return; }
 -      const wanted = entryEpisodeId || resume?.episodeId;
+-      const cursors = new Set<string>();
+-      while ((!list.episodes.length || (wanted && !list.episodes.some(e => e.id === wanted))) && list.next && !cursors.has(list.next) && plugin.methods.includes("media.listEpisodes")) {
+-        cursors.add(list.next);
+-        const page = await metadataRequest.read<Page<Episode>>(plugin, 'media.listEpisodes', {mediaId,playlistId:list.id,cursor:list.next,limit:100});
 +      const requested=queued?.episode || entryEpisodeId;
 +      const prior=resume && resumeList(detail, resume);
-+      const initialList = requested
-+        ? detail.playlists.find(p=>p.episodes.some(e=>e.id===requested)) || detail.playlists.find(p=>p.next)
-+        : prior || detail.playlists[0];
++      const available = detail.playlists.find(p=>requested && p.episodes.some(e=>e.id===requested));
++      const initialList = requested ? available || detail.playlists.find(p=>p.next) : prior || detail.playlists[0];
 +      if (!initialList) { setError(requested?"未找到指定分集，请重新选择":"暂无可播放分集"); return; }
-+      let list: Playlist = initialList;
 +      const wanted = requested || resume?.episodeId;
-       const cursors = new Set<string>();
-       while ((!list.episodes.length || (wanted && !list.episodes.some(e => e.id === wanted))) && list.next && !cursors.has(list.next) && plugin.methods.includes("media.listEpisodes")) {
-         cursors.add(list.next);
--        const page = await metadataRequest.read<Page<Episode>>(plugin, 'media.listEpisodes', {mediaId,playlistId:list.id,cursor:list.next,limit:100});
-+        const page: Page<Episode> = await metadataRequest.read<Page<Episode>>(plugin, 'media.listEpisodes', {mediaId,playlistId:list.id,cursor:list.next,limit:100});
++      let list: Playlist = initialList;
++      const loaded = new Map<string,Playlist>();
++      // Rotate through paginated lines so a long first list cannot starve the others.
++      const pending = (requested && !available ? detail.playlists.filter(p=>p.next) : [initialList])
++        .map(line=>({line,cursors:new Set<string>()}));
++      let budget = 32;
++      let failure: unknown;
++      while (pending.length && plugin.methods.includes("media.listEpisodes")) {
++        const task = pending.shift()!;
++        const {line,cursors} = task;
++        if (line.episodes.length && (!wanted || line.episodes.some(e=>e.id===wanted))) { list=line; break; }
++        if (!line.next || cursors.has(line.next)) continue;
++        if (requested && budget-- <= 0) break;
++        cursors.add(line.next);
++        let page: Page<Episode>;
++        try {
++          page = await metadataRequest.read<Page<Episode>>(plugin,'media.listEpisodes',{mediaId,playlistId:line.id,cursor:line.next,limit:100});
++        } catch (e) {
++          if (!live || (e as {code?:string})?.code==='CANCELLED') return;
++          if (!requested) throw e;
++          failure=e;
++          continue;
++        }
          if (!live) return;
 -        const known = new Set(list.episodes.map(e=>e.id));
 -        list={...list,next:page.next,episodes:[...list.episodes,...page.items.filter(e=>!known.has(e.id))]};
-+        const known: Set<string> = new Set(list.episodes.map(e=>e.id));
-+        const additions = page.items.filter((e: Episode): boolean=>!known.has(e.id));
-+        list={...list,next:page.next,episodes:[...list.episodes,...additions]};
++        const known = new Set(line.episodes.map(e=>e.id));
++        const additions = page.items.filter(e=>!known.has(e.id));
++        list={...line,next:page.next,episodes:[...line.episodes,...additions]};
++        loaded.set(list.id,list);
++        if (list.episodes.length && (!wanted || list.episodes.some(e=>e.id===wanted))) break;
++        if (list.next) pending.push({line:list,cursors});
        }
        if (!live) return;
-       const loaded = list;
-       setDetail(old=>old && ({...old,playlists:old.playlists.map(p=>p.id===loaded.id?loaded:p)}));
+-      const loaded = list;
+-      setDetail(old=>old && ({...old,playlists:old.playlists.map(p=>p.id===loaded.id?loaded:p)}));
 -      const first=list.episodes.find(e=>e.id===wanted) || list.episodes[0];
++      if (loaded.size) setDetail(old=>old && ({...old,playlists:old.playlists.map(p=>loaded.get(p.id) || p)}));
++      if (requested && !list.episodes.some(e=>e.id===requested)) {
++        setError(failure ? pluginError(failure) : "未找到指定分集，请重新选择");
++        return;
++      }
 +      const first=list.episodes.find(e=>e.id===wanted) || (requested?undefined:list.episodes[0]);
        setPlaylist(list.id);
        if (!first || first.locked) { setError(first?.lockReason || "请选择可播放的分集"); return; }
        void play(first,"play",list.id);
-@@ -311,10 +416,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -311,10 +439,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      return()=>{live=false;};
    }, [!!detail, start, active, canPlay, playbackRequested]);
    const selectPlayback = (update: Partial<PlaybackSelection>) => {
@@ -2370,7 +2406,7 @@ index 8fa43a7..4e85736 100644
      if (!active) { failedWhileHidden.current = true; return; }
      const c = current.current; if (!c) return;
      if (!refreshed.current) { refreshed.current = true; void play(c.ep, "refresh", c.playlistId); }
-@@ -328,7 +438,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -328,7 +461,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        }
        const next = host.prefs.playbackFallback && alternatives.find(s => !attempted.current.has(key(s)));
        if (next) { attempted.current.add(key(next)); void play(c.ep, "fallback", c.playlistId, next); }
@@ -2382,7 +2418,7 @@ index 8fa43a7..4e85736 100644
      }
    };
    const currentList = detail?.playlists.find(p => p.id === playlist);
-@@ -390,7 +503,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -390,7 +526,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      } catch (e) { if ((e as { code?: string }).code !== 'CANCELLED') setError(pluginError(e)); }
      finally { advancing.current = false; setBusy(false); }
    };
@@ -2398,7 +2434,7 @@ index 8fa43a7..4e85736 100644
    const beginEpisode = (ep: Episode) => {
      setPlayIntent(v=>v+1);
      setFullPlayback(true); setDetailOpen(false); autoStarted.current = true;
-@@ -399,6 +519,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -399,6 +542,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
    };
    const beginPlayback = () => {
      setPlayIntent(v=>v+1);
@@ -2408,7 +2444,7 @@ index 8fa43a7..4e85736 100644
      if (current.current && current.current.playlistId !== (playlist || undefined)) {
        const first = currentList?.episodes.find(ep=>!ep.locked);
        if (first) beginEpisode(first);
-@@ -434,10 +557,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -434,10 +580,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
      {resume&&<button disabled={busy} onClick={()=>{const list=resumeList(detail,resume),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
      {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
    const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
@@ -2434,7 +2470,7 @@ index 8fa43a7..4e85736 100644
        previousPreview={fullPlayback ? previousEpisode ? {title:previousEpisode.label || '上一集',poster} : undefined : presentation.previousPreview}
        nextPreview={fullPlayback ? nextEpisode ? {title:nextEpisode.label || '下一集',poster} : undefined : presentation.nextPreview}
        onPanelChange={panel=>{if(panel==='detail'||panel==='episodes')setNeedsDetail(true);}}
-@@ -452,12 +589,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -452,12 +612,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        panels={{detail:detailPanel,episodes:episodesPanel,playback:playbackPanel,comments:plugin.methods.includes("comments.list")?<CommentsPanel embedded plugin={plugin} mediaId={mediaId} episodeId={current.current?.ep.id}/>:undefined}}
        onPosition={(t, duration) => {
          if (transitioning.current || media?.sessionId !== session.current?.sessionId || media?.version !== session.current?.version) return;
@@ -2453,7 +2489,7 @@ index 8fa43a7..4e85736 100644
          const previous = playback.status;
          const status = observedPlaybackStatus(t, duration, false);
          if (previous !== "completed" && status) playback.status = status;
-@@ -470,12 +613,19 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
+@@ -470,12 +636,19 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
        onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
        onPlaying={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;playing.current=true;viewing.current.started=true;progress.playing();prepareNext();}}
        onStopped={()=>{playing.current=false;prefetch.stopWarm();if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;progress.pause();void save().catch(e=>setError(pluginError(e)));}}
@@ -2788,10 +2824,10 @@ index 0000000..7a11caa
 +}
 diff --git a/src/plus/Dock.tsx b/src/plus/Dock.tsx
 new file mode 100644
-index 0000000..b2fec5b
+index 0000000..2f1257e
 --- /dev/null
 +++ b/src/plus/Dock.tsx
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,67 @@
 +import {useLayoutEffect,useRef,useState,type PointerEvent} from 'react'
 +import {useStore} from '../store'
 +
@@ -2802,23 +2838,26 @@ index 0000000..b2fec5b
 + const drag=useRef<{id:number,x:number,y:number,box:Box,resize:boolean}|null>(null)
 + const [paused,pause]=useState(false)
 + const box=useRef<Box>({x:Infinity,y:Infinity,w:360})
-+ function place(next:Box){
++ // Geometry forced by a drawer or a resize must not replace the user's choice.
++ const preferred=useRef<Box>(box.current)
++ function place(next:Box,manual=false){
 +  const root=bar.current!.parentElement!,area=root.parentElement!
 +  const drawer=document.querySelector(".p-drawer")?.getBoundingClientRect()
-+  const width=drawer?Math.max(Math.min(255,area.clientWidth),drawer.left-area.getBoundingClientRect().left):area.clientWidth
++  const width=drawer?Math.min(area.clientWidth,drawer.left-area.getBoundingClientRect().left):area.clientWidth
 +  const w=Math.min(Math.max(240,next.w),640,width-16,(area.clientHeight-56)*16/9)
 +  if(w<=0)return
 +  const x=clamp(next.x,width-w-16),y=clamp(next.y,area.clientHeight-w*9/16-56)
 +  box.current={x,y,w}
++  if(manual)preferred.current=box.current
 +  Object.assign(root.style,{left:x+8+'px',top:y+8+'px',width:w+'px',height:w*9/16+40+'px'})
 + }
 + useLayoutEffect(()=>{
 +  const root=bar.current!.parentElement!
-+  const observer=new ResizeObserver(()=>place(box.current))
++  const observer=new ResizeObserver(()=>place(preferred.current))
 +  observer.observe(root.parentElement!)
 +  const drawer=document.querySelector(".p-drawer")
 +  if(drawer)observer.observe(drawer)
-+  place(box.current)
++  place(preferred.current)
 +  const sync=()=>pause(root.querySelector('video')?.paused??true)
 +  sync()
 +  const events=['play','pause','ended','loadedmetadata']
@@ -2841,8 +2880,8 @@ index 0000000..b2fec5b
 +  if(d.resize){
 +   const width=clamp(w-dx,Math.min(x+w,(y-8)*16/9+w,640))
 +   const delta=w-Math.max(240,width)
-+   place({x:x+delta,y:y+delta*9/16,w:w-delta})
-+  }else place({x:x+dx,y:y+dy,w})
++   place({x:x+delta,y:y+delta*9/16,w:w-delta},true)
++  }else place({x:x+dx,y:y+dy,w},true)
 + }
 + const cmd=(detail:string)=>bar.current?.parentElement?.dispatchEvent(new CustomEvent('plus-mini-command',{detail}))
 + return <div className="pm-dock" ref={bar}>
@@ -3135,10 +3174,10 @@ index 0000000..39c5139
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..7d020b1
+index 0000000..19aa1e9
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,208 @@
 +import {useHistoryPrefs,playedEntries,done} from './history'
 +import {localGroups} from './localRules'
 +import {useJobs,pending} from './downloads'
@@ -3148,10 +3187,10 @@ index 0000000..7d020b1
 +import {SearchSettings} from './SearchSettings'
 +import {useImages} from './Cards'
 +import {Slot} from './Widgets'
-+import {useEffect,useState} from 'react'
++import {useEffect,useRef,useState} from 'react'
 +import {useStore} from '../store'
 +import {useHost} from '../plugins/HostContext'
-+import {preferenceFlags,usePlus,changeZone,configure,save,rows,play,set,replaceRows,tell,register,group,finish} from './state'
++import {type Entry,inPlayingList,preferenceFlags,usePlus,changeZone,configure,save,rows,play,set,replaceRows,tell,register,group,finish} from './state'
 +import {features,labels,validate,type Feature,type Zone} from './core'
 +import {status} from './activity'
 +import {Manager} from './Manager'
@@ -3295,9 +3334,11 @@ index 0000000..7d020b1
 + })}</>
 +}
 +export function Panel(){
-+ const {panel,msg,active,options}=usePlus(),app=useStore(),host=useHost(),top=app.stack[app.stack.length-1]
++ const suspended=useRef<{key:string,entry:Entry}|undefined>(undefined)
++ const {panel,msg,active,options,data}=usePlus(),app=useStore(),host=useHost(),top=app.stack[app.stack.length-1]
 + usePolling(host.plugins,!!host.prefs?.mature)
 + useEffect(()=>register((e,replace)=>{
++ suspended.current=undefined
 + if(!host.sources.some(p=>p.meta.id===e.pluginId)){setTimeout(()=>finish(e,true),300);return}
 + if(app.selectVideoTab){
 +  const {tab}=app.openVideoTab(e.pluginId,e.mediaId,e.title,e.episode)
@@ -3310,8 +3351,22 @@ index 0000000..7d020b1
 + }),[top,app.dock,app.videoTabs,host.sources,app.push,app.replace])
 + useEffect(()=>{
 +  const playing=app.dock||top
-+  if(active&&(playing?.kind!=='media'||playing.mediaId!==active.mediaId||playing.pluginId!==active.pluginId||playing.episode!==active.episode))set({active:undefined})
-+ },[top,app.dock])
++  if(active){
++   const owner=app.videoTabs.find(t=>t.mediaId===active.mediaId&&t.pluginId===active.pluginId&&t.episode===active.episode)
++   if(playing?.kind==='media'&&playing.mediaId===active.mediaId&&playing.pluginId===active.pluginId&&playing.episode===active.episode)return
++   suspended.current=owner&&playing?.kind==='media'?{key:owner.key,entry:active}:undefined
++   set({active:undefined})
++   return
++  }
++  const pending=suspended.current
++  if(!pending)return
++  if(options.queue===false||!app.videoTabs.some(t=>t.key===pending.key)||!inPlayingList(pending.entry)){
++   suspended.current=undefined
++  }else if(playing?.key===pending.key){
++   suspended.current=undefined
++   set({active:pending.entry})
++  }
++ },[top,app.dock,app.videoTabs,data.lists,options.queue])
 + useEffect(()=>{if(app.fs)set({panel:''})},[app.fs])
 + useEffect(()=>{
 + const key=(e:KeyboardEvent)=>{
@@ -3326,7 +3381,7 @@ index 0000000..7d020b1
 + e.stopPropagation()
 + add.click()
 + }
-+ const outside=(e:PointerEvent)=>{if(panel==='queue'&&e.target instanceof Element&&!e.target.closest('.p-drawer,[title="播放队列"],[title="待看"],.p-actions')){set({panel:''})}}
++ const outside=(e:PointerEvent)=>{if(panel==='queue'&&e.target instanceof Element&&!e.target.closest('.p-drawer,.plus-mini,[title="播放队列"],[title="待看"],.p-actions')){set({panel:''})}}
 + window.addEventListener('pointerdown',outside,true);window.addEventListener('keydown',key,true);return()=>{window.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',key,true)}
 + },[panel,options])
 + return <><PosterHint/>{msg&&(app.tab!=="home"||top||panel)&&<div className="p-toast">{msg}</div>}{panel&&<aside className="p-drawer" data-panel={panel}><header><b>{panel==='mods'?'模组中心':panel==='settings'?'HGhub Plus · 增强设置':'播放队列'}</b><button onClick={()=>set({panel:''})}>关闭 ×</button></header>{panel==='mods'?<Manager/>:panel==='settings'?<Settings/>:<Queue/>}</aside>}</>
@@ -4227,11 +4282,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..a40b1e9
+index 0000000..ec6b005
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.5.4'
++export const hostVersion='0.5.5'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -4344,10 +4399,10 @@ index 0000000..a40b1e9
 +export function renderRule(m:Mod,seconds?:number){return m.kind==='badge'&&seconds&&seconds>=m.value?m.name:''}
 diff --git a/src/plus/plus.css b/src/plus/plus.css
 new file mode 100644
-index 0000000..50a9513
+index 0000000..f2c8580
 --- /dev/null
 +++ b/src/plus/plus.css
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,141 @@
 +.p-landing{height:100%;display:grid;place-items:center;color:inherit}
 +.p-center{display:grid;justify-items:center;margin-top:-5vh;gap:14px}
 +.p-center svg{opacity:.36}
@@ -4484,6 +4539,11 @@ index 0000000..50a9513
 +
 +.pv-tabs ~ .p-drawer,.p-drawer[data-panel="queue"]{top:100px}
 +.p-item .pq-poster{flex:none;padding:0;overflow:hidden}
++
++/* Keep the full mini control strip accessible alongside the queue. */
++.win-root:has(.plus-mini) .p-drawer[data-panel="queue"]{max-width:calc(100vw - 464px)}
++.plus-mini{container-type:inline-size}
++@container (max-width:235px){.pm-tools button{padding-inline:3px;min-width:30px}}
 diff --git a/src/plus/runtime.ts b/src/plus/runtime.ts
 new file mode 100644
 index 0000000..ed044aa
@@ -4733,10 +4793,10 @@ index 0000000..8010b3e
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
 new file mode 100644
-index 0000000..96ade8e
+index 0000000..874a94d
 --- /dev/null
 +++ b/src/plus/state.ts
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,139 @@
 +import {optionsFor,parameter,registryKey,startup} from './runtime'
 +import {checked,isolate,type Registry} from './mods'
 +import {resetActivity} from './activity'
@@ -4840,6 +4900,9 @@ index 0000000..96ade8e
 + if(!rows().some(r=>r.id===e.id))tell('已移出待看')
 +}
 +let playingList=0
++export function inPlayingList(e:Entry){
++ return !!state.data.lists[playingList]?.rows.includes(e)
++}
 +let forced:string|undefined
 +type Open=(e:Entry,replace:boolean)=>void
 +let route:Open|undefined
@@ -5257,7 +5320,7 @@ index d601386..2fa141c 100644
  const Context = createContext<ReturnType<typeof useApplication>>(null!);
  export const useStore = () => useContext(Context);
 diff --git a/src/useSeekInput.ts b/src/useSeekInput.ts
-index a30e27d..a213cde 100644
+index a30e27d..1f701a1 100644
 --- a/src/useSeekInput.ts
 +++ b/src/useSeekInput.ts
 @@ -21,7 +21,8 @@ export function useSeekInput({ time, duration, enabled = true, resetKey, onSeek,
@@ -5279,6 +5342,14 @@ index a30e27d..a213cde 100644
        onPointerDown: (e: PointerEvent<HTMLInputElement>) => {
          if (!seekable || e.button !== 0 || pointer.current) return;
          e.preventDefault();
+@@ -57,6 +58,7 @@ export function useSeekInput({ time, duration, enabled = true, resetKey, onSeek,
+         if (!p || p.id !== e.pointerId) return;
+         const target = targetAt(e), input = p.moved ? "drag" : "click";
+         release(); setPreview(null);
++        if (e.pointerType === "mouse") e.currentTarget.blur();
+         latest.current.onInteraction?.("up", input, target);
+         if (seekable) latest.current.onSeek(target, input);
+       },
 diff --git a/tests/plus/controls.mjs b/tests/plus/controls.mjs
 new file mode 100644
 index 0000000..64e5983
@@ -5797,7 +5868,7 @@ index 0000000..e1722e8
 +}finally{await browser.close()}
 diff --git a/tests/plus/mods.test.ts b/tests/plus/mods.test.ts
 new file mode 100644
-index 0000000..dccb6a8
+index 0000000..ae50b9b
 --- /dev/null
 +++ b/tests/plus/mods.test.ts
 @@ -0,0 +1,43 @@
@@ -5830,7 +5901,7 @@ index 0000000..dccb6a8
 +const both=install(r,addon)
 +assert.throws(()=>remove(both,m.id),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.one',conflicts:['demo.list']})),/冲突/)
-+assert.throws(()=>install(r,read({...widget,minHost:'0.5.5'})),/宿主/)
++assert.throws(()=>install(r,read({...widget,minHost:'0.5.6'})),/宿主/)
 +assert.throws(()=>install(r,read({...widget,requires:{'demo.long':'2.0.0'}})),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.long',version:'2.0.0',requires:{'demo.list':'1.0.0'}})),/循环|类型/)
 +assert.equal(restore(JSON.stringify({[addon.id]:both[addon.id]})).registry[addon.id].enabled,false)
@@ -6044,7 +6115,7 @@ index 0000000..56a3899
 +}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..65d07ab
+index 0000000..20c8b11
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
 @@ -0,0 +1,59 @@
@@ -6054,7 +6125,7 @@ index 0000000..65d07ab
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
 +import {hostVersion} from '../../src/plus/mods.ts'
 +assert.equal(cfg.version,hostVersion)
-+assert.equal(hostVersion,'0.5.4')
++assert.equal(hostVersion,'0.5.5')
 +assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')
@@ -6109,10 +6180,10 @@ index 0000000..65d07ab
 +assert.ok(perms.includes('core:window:allow-destroy'),'Tauri close listener calls destroy after confirmation')
 diff --git a/tests/plus/queue-player.mjs b/tests/plus/queue-player.mjs
 new file mode 100644
-index 0000000..5a1218e
+index 0000000..119abc1
 --- /dev/null
 +++ b/tests/plus/queue-player.mjs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,260 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -6143,8 +6214,8 @@ index 0000000..5a1218e
 +  pluginCommand=async(a,p)=>{if(a==='library.progress.set')window.saved.push(p.positionSec)},releaseMedia=id=>window.releases.push(id),openPluginLink=async url=>{window.opened=url},pluginError=e=>{console.warn(e.message);return e.message},
 +  onPluginAuthSuccess=()=>noop,onPluginAuthFailure=()=>noop,playbackTiming=noop,
 +  historyRevision=()=>window.revision||0,historyPaused=()=>window.paused,historyToken=()=>'',saveHistory=(id,t,f)=>f(),takeTab=noop,initialPlaybackSelection=()=>({}),rememberPlaybackSelection=(_,s)=>s,
-+  pluginProgressReporter=()=>({end:noop,pause:noop,select:noop,update:noop,playing:noop}),peekMetadata=()=>detail,storeMetadata=noop,Notice=noop
-+ export class NextEpisode{clear(){} take(){} stopWarm(){}}
++  pluginProgressReporter=()=>({end:noop,pause:noop,select:noop,update:noop,playing:noop}),peekMetadata=()=>window.cold?null:window.paged?{...detail,playlists:[{id:"L1",episodes:[],next:"page"},{id:"L2",episodes:[],next:"page"}]}:detail,storeMetadata=noop,Notice=noop
++ export class NextEpisode{clear(){} take(){} stopWarm(){} offer(){}}
 + export function usePluginRequests(){
 +  return Object.assign(async(method,p)=>{
 +   if(method==='library.progress.get')return window.intent?{positionSec:41}:null
@@ -6154,12 +6225,20 @@ index 0000000..5a1218e
 +   if(window.hold)await new Promise(r=>window.resolvePrepare=r)
 +   if(window.delay)await new Promise(r=>setTimeout(r,window.delay))
 +   const id=p.args.mediaId+'-'+p.args.episodeId+'-'+requestNumber;return {choices,version:1,sessionId:id,url:window.clip+'#'+id,format:'video',playback:{}}
-+  },{read:async()=>detail,cancelAll:noop})
++  },{read:async(_,method,args)=>{
++    if(!window.paged)return detail
++    if(method==='media.listEpisodes'){
++     window.visits.push(args.playlistId)
++     if(window.cold&&args.playlistId==='L1')throw Error('first list offline')
++     return {items:[{id:args.playlistId==='L2'?'z':'d',index:2}],next:args.cursor}
++    }
++    return window.fixtureDetail??={...detail,playlists:['L1','L2'].map(id=>({id,episodes:[],next:'page'}))}
++   },cancelAll:noop})
 + }
 +  export default ()=>null`:`
 + export const Transfer=()=>null,PlaybackWindowActions=()=>null; export const holdMedia=()=>()=>{},releaseMedia=()=>{},libraryKey=JSON.stringify,pluginCommand=async()=>({}); const empty=()=>null
 + export const platform='windows',isMobile=false,invoke=async()=>({}),setSystemBarColor=invoke,setMobileImmersive=invoke,addPluginListener=empty,
-+ localReader=()=>false,Downloads=empty,useTabWarm=empty,useJobs=()=>[],guardDownloads=()=>undefined,Home=empty,SpeedPage=empty,Panel=empty,usePlus=()=>({}),HostProvider=p=>p.children,useHost=()=>({prefs:{mature:false,autoNext:false},library:[],plugins:[],sourceTags:[],watchMetadata:{},observeWatchMetadata(){},sources:[{meta:{id:'demo',name:'Demo'},status:'ready',enabled:true,methods:[]}]}),pendingUpdates=()=>[],
++ localReader=()=>false,Downloads=empty,useTabWarm=empty,useJobs=()=>[],guardDownloads=()=>undefined,Home=empty,SpeedPage=empty,Panel=empty,usePlus=()=>({}),HostProvider=p=>p.children,useHost=()=>({prefs:{mature:false,autoNext:false},library:[],plugins:[],sourceTags:[],watchMetadata:{},observeWatchMetadata(){},sources:[{meta:{id:'demo',name:'Demo'},status:'ready',enabled:true,methods:['media.listEpisodes']}]}),pendingUpdates=()=>[],
 + DesktopRail=empty,DesktopTitleBar=()=> <header className="win-titlebar" style={{height:44}}/>,runBack=empty,PluginSearch=()=> <input/>,ArticleList=empty,BrowseFrame=empty,PluginRecommendations=empty,
 + PluginCategory=()=> <div id="list" style={{height:300,overflow:'auto'}}><div style={{height:3000}}/></div>,
 + IHome=empty,IHomeF=empty,ISearch=empty,IGrid=empty,IGridF=empty,IUser=empty,IUserF=empty
@@ -6176,7 +6255,7 @@ index 0000000..5a1218e
 + try{
 +  await p.route('**/*',r=>r.request().url()==='https://demo.test/'?r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}):r.abort())
 +  await p.goto('https://demo.test/')
-+  await p.addStyleTag({content:'*{box-sizing:border-box}main{position:relative;height:600px}'+readFileSync('src/plus/plus.css','utf8')})
++  await p.addStyleTag({content:'*{box-sizing:border-box}main{position:relative;height:500px;margin-left:208px}body{margin:0}.desktop-seek input{position:fixed;top:250px;left:260px;width:500px;height:32px!important;z-index:400}.desktop-seek{pointer-events:auto}'+readFileSync('src/plus/plus.css','utf8')})
 +  await p.evaluate(bytes=>{
 +   window.clip=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'video/webm'}))
 +   window.requests=[];window.releases=[];window.saved=[];window.ready=true
@@ -6291,6 +6370,77 @@ index 0000000..5a1218e
 +  for(const name of ['one','three','two'])await tab(name).click(mid)
 +  await p.waitForFunction(()=>!app.videoTabs.length&&requests.length===releases.length)
 +  assert.deepEqual(await p.evaluate(()=>[window.peak,new Set(releases).size===requests.length,document.querySelectorAll('video').length]),[1,true,0])
++ })
++ await test('mouse seek gives shortcuts back',async(p,rows)=>{
++  await rows.first().click()
++  await playing(p)
++  await p.evaluate(()=>{
++   const v=document.querySelector('video')
++   Object.defineProperty(v,'duration',{value:1.55})
++   v.dispatchEvent(new Event('durationchange'))
++   v.dispatchEvent(new Event('loadedmetadata'))
++  })
++  const range=p.locator('.desktop-seek input').first()
++  await p.waitForFunction(()=>!document.querySelector('.desktop-seek input')?.disabled)
++  const b=await range.boundingBox()
++  await p.mouse.move(b.x+20,b.y+8)
++  await p.mouse.down()
++  await p.mouse.move(b.x+80,b.y+8)
++  await p.mouse.up()
++  assert.equal(await range.evaluate(e=>document.activeElement===e),false)
++  await p.keyboard.press('Space')
++  assert.ok(await p.evaluate(()=>document.querySelector('video').paused))
++  await range.focus()
++  assert.equal(await range.evaluate(e=>document.activeElement===e),true)
++ })
++ for(const narrow of [false,true])await test('dock bounds and restore '+narrow,async(p,rows)=>{
++  await rows.first().click()
++  await playing(p)
++  await p.keyboard.press('/')
++  const mini=p.locator('.plus-mini')
++  await mini.waitFor()
++  const before=await mini.boundingBox()
++  await p.keyboard.press('e')
++  await rows.first().waitFor()
++  if(narrow)await p.setViewportSize({width:900,height:620})
++  await p.waitForTimeout(120)
++  const drawer=await p.locator('.p-drawer').boundingBox(),during=await mini.boundingBox()
++  assert.ok(during.x+during.width<=drawer.x)
++  await p.locator('.pm-tools button').last().click({trial:true,timeout:700})
++  await p.locator('.pm-tools button').first().click()
++  assert.ok(await p.evaluate(()=>document.querySelector('.plus-mini video')?.paused&&document.querySelector('.p-drawer')!==null))
++  await p.keyboard.press('e')
++  await p.setViewportSize({width:1200,height:780})
++  await p.waitForTimeout(120)
++  assert.deepEqual(await mini.boundingBox(),before)
++ })
++ for(const cold of [false,true])await test('target on second paged playlist cold='+cold,async(p,rows)=>{
++  await p.evaluate(cold=>{
++   window.cold=cold;window.paged=true;window.visits=[]
++   q.replaceRows([q.entry('demo',{id:'same',entryEpisodeId:'z',title:'ep z'})])
++  },cold)
++  await p.evaluate(()=>q.play(q.rows()[0]))
++  await p.waitForFunction(()=>visits.includes('L2')||document.body.innerText.includes('请选择可播放的分集')||document.body.innerText.includes('未找到指定分集'))
++  assert.deepEqual(await p.evaluate(()=>visits),['L1','L2'])
++  await playing(p)
++  assert.deepEqual(await p.evaluate(()=>requests[0].slice(1)),['L2','z'])
++ })
++ for(const clear of [false,true])await test('return to queued tab clear='+clear,async(p,rows,tab)=>{
++  await rows.nth(2).click(mid)
++  await rows.first().click()
++  await playing(p)
++  await tab('three').click()
++  await playing(p)
++  if(clear)await p.evaluate(()=>q.replaceRows([]))
++  await tab('three').click(mid)
++  await p.waitForFunction(()=>app.stack.at(-1)?.mediaId==='one')
++  if(clear){
++   await p.waitForTimeout(1900)
++   assert.equal(await p.evaluate(()=>requests.length),2)
++  }else{
++   await p.waitForFunction(()=>app.stack.at(-1)?.mediaId==='two')
++   assert.equal(await p.evaluate(()=>requests.length),3)
++  }
 + })
 + assert.deepEqual(failed,[])
 +}finally{await browser.close()}
