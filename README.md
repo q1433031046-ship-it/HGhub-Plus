@@ -1,12 +1,21 @@
-# HGhub Plus v0.5.5
+# HGhub Plus v0.5.6
 
-**[直接下载 Windows 64 位 · v0.5.5（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.5/HGhub-Plus-0.5.5-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.5) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.5.6（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.6/HGhub-Plus-0.5.6-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.6) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.5.5-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.5.6-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.5.6 更新内容
+
+- 待看队列用上下键选片时，列表滚动不会让停在原地的鼠标抢走选择。名称和海报模式都适用。
+- 播放一个列表时，可以清空另一个列表，也可以移除另一列表里的同一作品。正在播放的那一项仍受保护。
+- 在其他标签打开选集面板后，当前标签按 Esc 仍能正常返回。开启小窗时会继续播放。
+- 从队列再次点击已播完的当前影片，可以从头重播。普通切换标签仍保留暂停状态。
+- 连播换片或还原后再次缩小，沿用本次启动期间手动调整的小窗位置和大小。
+- 查找分集时遇到网络错误或超时，先尝试其他可用线路，再等待 0.6 秒补试一次。手动点「重新加载」会重新读取详情并查找指定分集。
 
 ## 0.5.5 更新内容
 
@@ -81,7 +90,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.5** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.6** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 
