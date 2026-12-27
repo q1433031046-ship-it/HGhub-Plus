@@ -1419,7 +1419,7 @@ index 0000000..a5c320d
 +    }
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..136dbd4 100644
+index 5b5d679..1b73935 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -1428,7 +1428,7 @@ index 5b5d679..136dbd4 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.5.10",
++  "version": "0.5.11",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -2501,16 +2501,17 @@ index 1088978..05ede66 100644
 +  return <Ctx.Provider value={{ watchMetadata, observeWatchMetadata, sourceTags, saveSourceTags, plugins, sources, library:visibleLibrary, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
  }
 diff --git a/src/plugins/LibraryPage.tsx b/src/plugins/LibraryPage.tsx
-index 76d74a4..a388c15 100644
+index 76d74a4..c654d2f 100644
 --- a/src/plugins/LibraryPage.tsx
 +++ b/src/plugins/LibraryPage.tsx
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++import {SavedPoster} from '../plus/SavedPoster'
 +import {useStore} from '../store'
 +import {playedEntries,useHistoryPrefs} from '../plus/history'
  import { useEffect, useRef, useState } from "react";
  import { BrowseFrame, EmptySources, Notice, type OpenMedia } from "./BrowsePages";
  import { useHost, libraryKey, type LibraryEntry } from "./HostContext";
-@@ -11,26 +13,15 @@ import { pendingUpdates } from "./updateClient";
+@@ -11,26 +14,15 @@ import { pendingUpdates } from "./updateClient";
  import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
  
  export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
@@ -2541,7 +2542,7 @@ index 76d74a4..a388c15 100644
    const checkUpdates = async () => {
      setBusy(true); setError(""); setNotice(""); let count = 0;
      try {
-@@ -51,23 +42,23 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
+@@ -51,23 +43,23 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
      } finally { setBusy(false); }
    };
    const accounts = host.sources.filter(p => p.methods.includes("auth.getProfile") || p.methods.includes("library.listMedia"));
@@ -2565,9 +2566,10 @@ index 76d74a4..a388c15 100644
 -function LibraryCard({entry,open,history,fail,compact=false,selection}:{compact?:boolean;entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;selection?:{checked:boolean;disabled:boolean;change:(checked:boolean)=>void}}) {
 +function LibraryCard({entry,open,history,fail,compact=false}:{compact?:boolean;entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void}) {
    const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
-   const urls=useAssetUrls(entry.pluginId,plugin&&entry.item.cover?[entry.item.cover]:[]),progress=entry.lastProgress;
+-  const urls=useAssetUrls(entry.pluginId,plugin&&entry.item.cover?[entry.item.cover]:[]),progress=entry.lastProgress;
 -  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}>{selection&&<label className="history-selection"><input type="checkbox" aria-label={"选择历史 · "+entry.item.title} checked={selection.checked} disabled={selection.disabled} onChange={e=>selection.change(e.target.checked)}/>选择</label>}<button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
-+  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}><button data-poster="" className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3 data-poster-title="">{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
++  const progress=entry.lastProgress;
++  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}><button data-poster="" className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster"><SavedPoster pluginId={entry.pluginId} mediaId={entry.mediaId} favorite={entry.favorite} cover={plugin?entry.item.cover:undefined} label={[...entry.item.title].slice(0,2).join("")}/>{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3 data-poster-title="">{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
  }
  function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {
    const host = useHost(), request = usePluginRequests(), [expanded, setExpanded] = useState(false);
@@ -3465,10 +3467,11 @@ index 270d637..241a5e5 100644
  }
 diff --git a/src/plus/Cards.tsx b/src/plus/Cards.tsx
 new file mode 100644
-index 0000000..04403f0
+index 0000000..f6778fc
 --- /dev/null
 +++ b/src/plus/Cards.tsx
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,115 @@
++import {PosterRetry} from './PosterRetry'
 +import {visibleItems,useHideDrama} from '../plus/titleFilter'
 +import {Slot} from './Widgets'
 +import {useEffect,useMemo,useReducer,useState} from 'react'
@@ -3535,12 +3538,7 @@ index 0000000..04403f0
 + return <>
 +  {src&&<img key={attempt} draggable={false} src={src} loading="lazy" alt="" className={className}
 +   style={broken?{visibility:'hidden'}:undefined} onLoad={()=>setBroken(false)} onError={()=>setBroken(true)}/>}
-+  {((broken&&attempt>0)||(!src&&reload))&&<span role="button" aria-label="重试封面" tabIndex={0}
-+    className="p-retry-cover" title="重新加载这张封面"
-+    onAuxClick={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void manual()}}
-+    onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.stopPropagation();e.preventDefault();if(!e.repeat)void manual()}}}>
-+   {pending?'加载中':'↻ 重试'}
-+  </span>}
++  {((broken&&attempt>0)||(!src&&reload))&&<PosterRetry retry={manual} pending={pending}/>}
 + </>
 +}
 +export function Action({id,item}:{id:string,item:MediaItem}){
@@ -3696,13 +3694,13 @@ index 0000000..fa2892e
 +}
 diff --git a/src/plus/HistoryPage.tsx b/src/plus/HistoryPage.tsx
 new file mode 100644
-index 0000000..37feee3
+index 0000000..a799573
 --- /dev/null
 +++ b/src/plus/HistoryPage.tsx
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,144 @@
 +import {useMemo,useState} from 'react'
 +import {useHost} from '../plugins/HostContext'
-+import {useAssetUrls} from '../plugins/MediaCards'
++import {SavedPoster} from './SavedPoster'
 +import {pluginError} from '../plugins/client'
 +import type {MediaDetail} from '../plugins/protocol'
 +import {useStore} from '../store'
@@ -3734,7 +3732,6 @@ index 0000000..37feee3
 +function Card({row,source,enabled,selected,check,remove,fail}:CardProps){
 + const {pluginId,mediaId,item,lastProgress:p}=row
 + const app=useStore(),host=useHost(),middle=useMiddleTab(),{options}=usePlus()
-+ const [url]=useAssetUrls(pluginId,enabled&&item.cover?[item.cover]:[])
 + const picking=selected!==undefined
 + const start=(historyStart:'resume'|'restart')=>app.push({kind:'media',pluginId,mediaId,historyStart})
 + const queued=entry(pluginId,item)
@@ -3744,7 +3741,7 @@ index 0000000..37feee3
 + return <article className="ph-card" data-selected={selected} {...middle(!picking&&enabled?pluginId:undefined,item)}>
 +  <button type="button" className="ph-cover" title={item.title} aria-label={(picking?'选择 ':'继续观看 ')+item.title}
 +   disabled={!picking&&!enabled} onClick={()=>picking?check():start('resume')}>
-+   {url?<img loading="lazy" src={url} alt=""/>:<span>{[...item.title].slice(0,2).join('')}</span>}
++   <SavedPoster pluginId={pluginId} mediaId={mediaId} favorite={row.favorite} cover={enabled?item.cover:undefined} label={[...item.title].slice(0,2).join('')}/>
 +   <em>{!enabled?'来源不可用':done(row)?'已看完':'继续观看'}</em>
 +   {!!p.durationSec&&<i><b style={{width:percent+'%'}}/></i>}
 +  </button>
@@ -3941,10 +3938,10 @@ index 0000000..39c5139
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..e9c1eaa
+index 0000000..178bb2d
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,224 @@
 +import {useHistoryPrefs,playedEntries,done} from './history'
 +import {localGroups} from './localRules'
 +import {useJobs,pending} from './downloads'
@@ -3952,7 +3949,7 @@ index 0000000..e9c1eaa
 +import {rank,type useSpeed,useLatency,usePolling} from './speed'
 +export {default as SpeedPage} from './SpeedPage'
 +import {SearchSettings} from './SearchSettings'
-+import {useCoverBatch,RecoverableCover} from './Cards'
++import {SavedPoster,PosterSettings} from './SavedPoster'
 +import {Slot} from './Widgets'
 +import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 +import {useStore} from '../store'
@@ -4024,6 +4021,7 @@ index 0000000..e9c1eaa
 + const [pending,P]=useState<Partial<Record<Feature,boolean>>|null>(null)
 + return <>{options.zones===true&&<Zones/>}<p>共用原版资料 · {plugins.length} 个插件 · {sourceTags.length} 个标签 · {library.filter(l=>l.favorite).length} 个收藏</p><p>切换原版前请先退出增强版。</p><h3>增强模组</h3>
 + <label>长按左右键倍速<select defaultValue={localStorage.getItem("plus.holdRate")||"3"} onChange={e=>localStorage.setItem("plus.holdRate",e.target.value)}>{[1.5,2,2.5,3,4].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
++ <PosterSettings/>
 + <h3>搜索与过滤</h3><SearchSettings/>
 + <label>返回时小窗播放<input type="checkbox" checked={!!app.mini} onChange={e=>app.enableMini(e.target.checked)}/></label>
 + {(Object.keys(features) as Feature[]).filter(k=>k==='zones').map(k=><label key={k}>{features[k]}<input type="checkbox" checked={k==="zones"?options.zones===true:options[k]!==false} onChange={e=>{configure({...preferenceFlags(),[k]:e.target.checked});set({panel:'settings'})}}/></label>)}
@@ -4035,9 +4033,7 @@ index 0000000..e9c1eaa
 + {plugins.filter(p=>p.meta.kind!=='resolver').map(p=><label key={p.meta.id}>{p.meta.name}<select value={groups[p.meta.id]||''} onChange={e=>group(p.meta.id,e.target.value as Zone)}><option value="">隐藏</option>{Object.entries(labels).map(([z,n])=><option key={z} value={z}>{n}</option>)}</select></label>)}</>}</>
 +}
 +function Poster({item}:{item:ReturnType<typeof rows>[number]}){
-+ const {urls,retryAt}=useCoverBatch(item.pluginId,item.cover?[item.cover]:[],()=>[])
-+ const url=urls[0],retry=retryAt(0)
-+ return url||retry?<RecoverableCover key={url} className="pq-cover" src={url} reload={retry}/>:<span className="pq-cover">▶</span>
++ return <SavedPoster pluginId={item.pluginId} mediaId={item.mediaId} cover={item.cover} className="pq-cover" label="▶"/>
 +}
 +const queueScroll=new Map<string,number>()
 +function Queue(){
@@ -4170,6 +4166,116 @@ index 0000000..e9c1eaa
 + },[panel,options])
 + return <><PosterHint/>{msg&&(app.tab!=="home"||top||panel)&&<div className="p-toast">{msg}</div>}{panel&&<aside ref={drawer} className="p-drawer" data-panel={panel} tabIndex={panel==='queue'?-1:undefined} aria-label={panel==='queue'?'播放队列':undefined}><header><b>{panel==='mods'?'模组中心':panel==='settings'?'HGhub Plus · 增强设置':'播放队列'}</b><button onClick={()=>set({panel:''})}>关闭 ×</button></header>{panel==='mods'?<Manager/>:panel==='settings'?<Settings/>:<Queue/>}</aside>}</>
 +}
+diff --git a/src/plus/PosterCache.ts b/src/plus/PosterCache.ts
+new file mode 100644
+index 0000000..dc5e428
+--- /dev/null
++++ b/src/plus/PosterCache.ts
+@@ -0,0 +1,104 @@
++// Local thumbnails only. The key is opaque and never includes a signed image URL.
++const pref='plus.favoritePosters'
++const dbName='plus.favoritePosters.v1'
++export const limit=300_000_000
++let epoch=0
++export const cacheEpoch=()=>epoch
++export function cacheEnabled(){
++ try{return localStorage.getItem(pref)!=='off'}catch{return false}
++}
++let opening:Promise<IDBDatabase>|undefined
++function db(){
++ if(!opening){
++  opening=new Promise<IDBDatabase>((resolve,reject)=>{
++   const request=indexedDB.open(dbName,1)
++   request.onupgradeneeded=()=>{
++    const base=request.result
++    base.createObjectStore('images')
++    base.createObjectStore('sizes').createIndex('oldest','at')
++    base.createObjectStore('stats')
++   }
++   request.onsuccess=()=>{
++    const base=request.result
++    base.onversionchange=()=>{base.close();opening=undefined}
++    base.onclose=()=>{opening=undefined}
++    resolve(base)
++   }
++   request.onerror=()=>reject(request.error)
++  })
++  opening.catch(()=>{opening=undefined})
++ }
++ return opening
++}
++export async function posterKey(identity:string){
++ const bytes=new TextEncoder().encode(identity)
++ const hash=await crypto.subtle.digest('SHA-256',bytes)
++ return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
++}
++
++async function transaction<T>(work:(tx:IDBTransaction,finish:(value:T)=>void)=>void){
++ const base=await db()
++ return new Promise<T>((resolve,reject)=>{
++  let result:T
++  const tx=base.transaction(['images','sizes','stats'],'readwrite')
++  tx.oncomplete=()=>resolve(result)
++  tx.onabort=()=>reject(tx.error??new Error('缓存操作中止'))
++  work(tx,value=>{result=value})
++ })
++}
++export function getPoster(key:string){
++ return transaction<string|undefined>((tx,finish)=>{
++  if(!cacheEnabled())return
++  const sizes=tx.objectStore('sizes'),image=tx.objectStore('images').get(key)
++  image.onsuccess=()=>{
++   const src=image.result
++   if(typeof src!=='string'||!/^data:image\/(webp|png|jpeg);base64,/.test(src))return
++   sizes.put({at:Date.now(),bytes:src.length},key)
++   finish(src)
++  }
++ })
++}
++export function storePoster(key:string,src:string,generation:number){
++ return transaction<void>(tx=>{
++  if(!cacheEnabled()||generation!==epoch||src.length>limit)return
++  const stats=tx.objectStore('stats'),images=tx.objectStore('images'),sizes=tx.objectStore('sizes')
++  const existing=sizes.get(key),total=stats.get('bytes')
++  total.onsuccess=()=>{
++   let bytes=(total.result||0)-(existing.result?.bytes||0)+src.length
++   const save=()=>{
++    images.put(src,key)
++    sizes.put({at:Date.now(),bytes:src.length},key)
++    stats.put(bytes,'bytes')
++   }
++   if(bytes<=limit){save();return}
++   const oldest=sizes.index('oldest').openCursor()
++   oldest.onsuccess=()=>{
++    const c=oldest.result
++    if(!c){tx.abort();return}
++    if(c.primaryKey!==key){
++     bytes-=c.value.bytes
++     images.delete(c.primaryKey)
++     c.delete()
++    }
++    if(bytes<=limit)save()
++    else c.continue()
++   }
++  }
++ })
++}
++export function usage(){
++ return transaction<number>((tx,finish)=>{
++  const request=tx.objectStore('stats').get('bytes')
++  request.onsuccess=()=>finish(request.result||0)
++ })
++}
++export function clearPosters(){
++ epoch++
++ return transaction<void>(tx=>{
++  for(const store of ['images','sizes','stats'])tx.objectStore(store).clear()
++ })
++}
++export async function setCacheEnabled(enabled:boolean){
++ localStorage.setItem(pref,enabled?'on':'off')
++ if(!enabled)await clearPosters()
++}
 diff --git a/src/plus/PosterHint.tsx b/src/plus/PosterHint.tsx
 new file mode 100644
 index 0000000..99c7b69
@@ -4212,6 +4318,20 @@ index 0000000..99c7b69
 +  return()=>{clear();window.removeEventListener('blur',clear);for(const [k,fn] of Object.entries(events))window.removeEventListener(k,fn,true)}
 + },[])
 + return null
++}
+diff --git a/src/plus/PosterRetry.tsx b/src/plus/PosterRetry.tsx
+new file mode 100644
+index 0000000..24d4abe
+--- /dev/null
++++ b/src/plus/PosterRetry.tsx
+@@ -0,0 +1,8 @@
++export function PosterRetry({retry,pending=false}:{retry:()=>void;pending?:boolean}){
++ return <span role="button" aria-label="重试封面" tabIndex={0}
++   className="p-retry-cover" title="重新加载这张封面"
++   onAuxClick={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();retry()}}
++   onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.stopPropagation();e.preventDefault();if(!e.repeat)retry()}}}>
++  {pending?'加载中':'↻ 重试'}
++ </span>
 +}
 diff --git a/src/plus/Reading.tsx b/src/plus/Reading.tsx
 new file mode 100644
@@ -4263,6 +4383,174 @@ index 0000000..9b35c7a
 +     return src?<img key={n} loading="lazy" alt={'图片 '+i} src={src}/>:<p key={n}>图片 {i} · 暂未载入</p>
 +    })}</article>}
 +  </section>}
++ </>
++}
+diff --git a/src/plus/SavedPoster.tsx b/src/plus/SavedPoster.tsx
+new file mode 100644
+index 0000000..b10af17
+--- /dev/null
++++ b/src/plus/SavedPoster.tsx
+@@ -0,0 +1,162 @@
++import {useEffect,useRef,useState} from 'react'
++import {pluginCommand,releaseMedia} from '../plugins/client'
++import {useHost} from '../plugins/HostContext'
++import type {ImageRef,MediaDetail} from '../plugins/protocol'
++import {usePlus} from './state'
++import {PosterRetry} from './PosterRetry'
++import {cacheEnabled,cacheEpoch,clearPosters,getPoster,posterKey,setCacheEnabled,storePoster,usage} from './PosterCache'
++
++// Leave room in the native session pool for playback and batched browsing.
++const waiting=new Set<()=>Promise<void>>()
++let running=0
++function drain(){
++ while(running<4&&waiting.size){
++  const work=waiting.values().next().value!
++  waiting.delete(work)
++  running++
++  void work().finally(()=>{running--;drain()})
++ }
++}
++
++async function thumbnail(id:string,asset:ImageRef,signal:AbortSignal){
++ const {sessionId,urls}=await pluginCommand<{sessionId:string,urls:string[]}>('assets.prepare',{id,assets:[asset]},{notifyAuth:false})
++ const img=new Image()
++ let timer=0
++ const cancel=()=>img.removeAttribute('src')
++ try{
++  signal.throwIfAborted()
++  if(!urls[0])throw Error('缺少封面')
++  img.crossOrigin='anonymous'
++  signal.addEventListener('abort',cancel)
++  timer=window.setTimeout(cancel,15000)
++  img.src=urls[0]
++  await img.decode()
++  signal.throwIfAborted()
++  const canvas=document.createElement('canvas')
++  const scale=Math.min(1,640/Math.max(img.naturalWidth,img.naturalHeight))
++  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale))
++  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale))
++  canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height)
++  return canvas.toDataURL('image/webp',.87)
++ }finally{
++  window.clearTimeout(timer)
++  signal.removeEventListener('abort',cancel)
++  releaseMedia(sessionId)
++ }
++}
++
++type Props={pluginId:string;mediaId:string;cover?:ImageRef;favorite?:boolean;className?:string;label:string}
++export function SavedPoster(props:Props){
++ const {zone}=usePlus()
++ const host=useHost()
++ const plugin=host.sources.find(p=>p.meta.id===props.pluginId)
++ // The host issues a new runtime revision on every launch. Only use it for React.
++ const identity=JSON.stringify([zone,props.pluginId,plugin?.meta.version,props.mediaId])
++ const favorite=props.favorite??host.library.some(e=>e.favorite&&e.pluginId===props.pluginId&&e.mediaId===props.mediaId)
++ if(!props.cover)return <span className={props.className}>{props.label}</span>
++ return <VisiblePoster key={identity+plugin?.revision} {...props} favorite={favorite} identity={identity}
++  canRefresh={!!plugin?.methods.includes('media.getDetail')}/>
++}
++
++function VisiblePoster({identity,pluginId,mediaId,cover,canRefresh,favorite,label,className}:Props&{identity:string;canRefresh:boolean}){
++ const anchor=useRef<HTMLSpanElement>(null)
++ const [near,setNear]=useState(false)
++ const [url,show]=useState('')
++ const [failed,fail]=useState(false)
++ const [round,retry]=useState(0)
++ const asset=JSON.stringify(cover)
++ useEffect(()=>{
++  const el=anchor.current
++  if(!el||url)return
++  const observer=new IntersectionObserver(([entry])=>setNear(entry.isIntersecting),{rootMargin:'160px 0px'})
++  observer.observe(el.parentElement??el)
++  return()=>observer.disconnect()
++ },[url])
++ useEffect(()=>{
++  if(!near||url||failed)return
++  const controller=new AbortController()
++  const {signal}=controller
++  const generation=cacheEpoch()
++  let timer=0
++  const attempt=async(refresh:boolean)=>{
++   try{
++    let ref:ImageRef=JSON.parse(asset)
++    if(refresh&&canRefresh){
++     const requestId=crypto.randomUUID()
++     const cancel=()=>{void pluginCommand('cancel',{requestId},{notifyAuth:false}).catch(()=>{})}
++     const deadline=window.setTimeout(cancel,12000)
++     signal.addEventListener('abort',cancel)
++     try{
++      const detail=await pluginCommand<MediaDetail>('call',{id:pluginId,method:'media.getDetail',args:{id:mediaId},requestId},{notifyAuth:false})
++      if(detail?.id===mediaId&&detail.cover)ref=detail.cover
++     }catch{/* A provider may still serve the saved image. */}
++     finally{signal.removeEventListener('abort',cancel);window.clearTimeout(deadline)}
++    }
++    signal.throwIfAborted()
++    const data=await thumbnail(pluginId,ref,signal)
++    if(signal.aborted)return
++    show(data)
++    if(favorite&&cacheEnabled()){
++     void posterKey(identity).then(key=>storePoster(key,data,generation)).catch(()=>{})
++    }
++   }catch{
++    if(signal.aborted)return
++    if(!refresh)timer=window.setTimeout(()=>{waiting.add(recover);drain()},1050)
++    else fail(true)
++   }
++  }
++  const recover=()=>attempt(true)
++  const load=async()=>{
++   if(favorite&&cacheEnabled()&&!round){
++    const saved=await posterKey(identity).then(getPoster).catch(()=>undefined)
++    if(signal.aborted)return
++    if(saved&&generation===cacheEpoch()){show(saved);return}
++   }
++   await attempt(false)
++  }
++  waiting.add(load);drain()
++  return()=>{
++   controller.abort()
++   waiting.delete(load);waiting.delete(recover)
++   window.clearTimeout(timer)
++  }
++ },[identity,pluginId,mediaId,asset,canRefresh,favorite,near,url,round,failed])
++ const again=()=>{fail(false);retry(n=>n+1)}
++ useEffect(()=>{
++  if(!failed)return
++  window.addEventListener('online',again)
++  return()=>window.removeEventListener('online',again)
++ },[failed])
++ if(url)return <img src={url} alt="" className={className} draggable={false}
++  onError={()=>{show('');if(round)fail(true);else retry(1)}}/>
++ return <>
++  <span ref={anchor} className={className}>{label}</span>
++  {failed&&<PosterRetry retry={again}/>}
++ </>
++}
++
++export function PosterSettings(){
++ const [enabled,setEnabled]=useState(cacheEnabled)
++ const [bytes,setBytes]=useState<number>()
++ const [busy,setBusy]=useState(false)
++ const [message,setMessage]=useState('')
++ useEffect(()=>{void usage().then(setBytes).catch(()=>setMessage('本机存储不可用'))},[])
++ const update=async(value?:boolean)=>{
++  setBusy(true)
++  if(value!==undefined)setEnabled(value)
++  try{
++   if(value===undefined)await clearPosters()
++   else await setCacheEnabled(value)
++   setBytes(await usage())
++   setMessage(value?'缓存已开启':'缓存已清空')
++  }catch{setMessage('操作失败，请稍后重试')}
++  finally{setEnabled(cacheEnabled());setBusy(false)}
++ }
++ return <>
++  <h3>海报缓存</h3>
++  <label>在本机缓存收藏海报<input type="checkbox" disabled={busy} checked={enabled} onChange={e=>void update(e.target.checked)}/></label>
++  <div className="p-line"><span>{bytes==null?'—':bytes>0&&bytes<100000?'不足 0.1':(bytes/1e6).toFixed(1)} MB / 300 MB</span>
++   <button disabled={busy} onClick={()=>void update()}>清空海报缓存</button><small role="status">{message}</small></div>
++  <p>只保存收藏缩略图，空间不足时优先移除最久未用的图片。关闭后清空缓存，已显示的海报仍可查看。</p>
 + </>
 +}
 diff --git a/src/plus/SearchSettings.tsx b/src/plus/SearchSettings.tsx
@@ -5102,11 +5390,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..90d6f94
+index 0000000..db5ba08
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.5.10'
++export const hostVersion='0.5.11'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -6750,7 +7038,7 @@ index 0000000..229042c
 +assert.deepEqual(manifest('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=600000\n'+part,base,'demo').variants,[part])
 diff --git a/tests/plus/history.mjs b/tests/plus/history.mjs
 new file mode 100644
-index 0000000..e1722e8
+index 0000000..e101927
 --- /dev/null
 +++ b/tests/plus/history.mjs
 @@ -0,0 +1,94 @@
@@ -6779,7 +7067,7 @@ index 0000000..e1722e8
 + usePlus=()=>({options:{},data:{index:0,lists:[{name:'test'}]}}),rows=()=>[],tell=()=>{},
 + entry=(a,b)=>({id:a,title:b.title}),toggleQueueEntry=e=>actions.push(['queue',e.id]),
 + pluginCommand=async(a,p)=>{actions.push([a,p]);if(a==='library.history.remove')for(const row of host.library)if(p.items.some(x=>x.pluginId===row.pluginId))delete row.lastProgress},
-+ pluginError=e=>e.message
++ releaseMedia=()=>{},pluginError=e=>e.message
 + `}))
 +}}]})
 +const browser=await chromium.launch({channel:'msedge',headless:true})
@@ -6850,7 +7138,7 @@ index 0000000..e1722e8
 +}finally{await browser.close()}
 diff --git a/tests/plus/mods.test.ts b/tests/plus/mods.test.ts
 new file mode 100644
-index 0000000..c101646
+index 0000000..be69fab
 --- /dev/null
 +++ b/tests/plus/mods.test.ts
 @@ -0,0 +1,43 @@
@@ -6883,7 +7171,7 @@ index 0000000..c101646
 +const both=install(r,addon)
 +assert.throws(()=>remove(both,m.id),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.one',conflicts:['demo.list']})),/冲突/)
-+assert.throws(()=>install(r,read({...widget,minHost:'0.5.11'})),/宿主/)
++assert.throws(()=>install(r,read({...widget,minHost:'0.5.12'})),/宿主/)
 +assert.throws(()=>install(r,read({...widget,requires:{'demo.long':'2.0.0'}})),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.long',version:'2.0.0',requires:{'demo.list':'1.0.0'}})),/循环|类型/)
 +assert.equal(restore(JSON.stringify({[addon.id]:both[addon.id]})).registry[addon.id].enabled,false)
@@ -7097,7 +7385,7 @@ index 0000000..56a3899
 +}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..736d9f5
+index 0000000..39914ed
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
 @@ -0,0 +1,59 @@
@@ -7107,7 +7395,7 @@ index 0000000..736d9f5
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
 +import {hostVersion} from '../../src/plus/mods.ts'
 +assert.equal(cfg.version,hostVersion)
-+assert.equal(hostVersion,'0.5.10')
++assert.equal(hostVersion,'0.5.11')
 +assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')
@@ -7160,6 +7448,131 @@ index 0000000..736d9f5
 +
 +const perms=JSON.parse(readFileSync('src-tauri/capabilities/default.json','utf8')).permissions
 +assert.ok(perms.includes('core:window:allow-destroy'),'Tauri close listener calls destroy after confirmation')
+diff --git a/tests/plus/poster-cache.mjs b/tests/plus/poster-cache.mjs
+new file mode 100644
+index 0000000..690b398
+--- /dev/null
++++ b/tests/plus/poster-cache.mjs
+@@ -0,0 +1,119 @@
++import {chromium} from 'playwright-core'
++import {build} from 'esbuild'
++import assert from 'node:assert/strict'
++
++// Synthetic library, real browser persistence. No external requests or user profile.
++const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
++ import {createRoot} from 'react-dom/client'
++ import * as cache from './src/plus/PosterCache'
++ import {PosterSettings} from './src/plus/SavedPoster'
++ window.cache=cache
++ import Library from './src/plugins/LibraryPage'
++ const root=createRoot(document.getElementById('root'))
++ window.render=()=>root.render(<Library open={()=>window.opened=true}/>)
++ window.settings=()=>root.render(<PosterSettings/>)
++ window.render()
++`},bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'},
++ plugins:[{name:'host',setup(b){
++  b.onResolve({filter:/\/(HostContext|client|store|environment|usePluginRequests|BrowsePages|CloudLibrary|updateClient|WatchBadge)$/},a=>a.path==='react-dom/client'?undefined:{path:'fixture',namespace:'fixture'})
++  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
++    const source={meta:{id:'demo',name:'Demo',version:'1.0.0'},revision:crypto.randomUUID(),methods:['media.getDetail']}
++    window.metrics={live:0,peak:0,detail:[],prepared:0}
++    const host=window.host={plugins:[source],sources:[source],prefs:{},library:Array.from({length:80},(_,i)=>({
++     pluginId:'demo',mediaId:String(i),favorite:true,updatedAt:100-i,item:{title:'Example '+i,id:String(i),cover:'old'+i}}))}
++    export const useHost=()=>host,usePlus=()=>({options:{},zone:'normal',registry:{}}),useStore=()=>({}),isMobile=false,
++     libraryKey=(a,b)=>a+b,usePluginRequests=()=>({}),pendingUpdates=()=>[],Notice=()=>null,
++     releaseMedia=()=>metrics.live--,pluginCommand=async (action,p)=>{
++      if(action==='call'){
++       if(!p.requestId||p.method!=='media.getDetail')throw Error('unexpected call')
++       metrics.detail.push(p.args.id)
++       return {id:p.args.id,cover:'new'+p.args.id}
++      }
++      if(action!=='assets.prepare')throw Error('unexpected action')
++      metrics.live++;metrics.peak=Math.max(metrics.live,metrics.peak)
++      return {sessionId:String(++metrics.prepared),urls:p.assets.map(a=>'http://127.0.0.1:9000/'+a)}
++     }
++    export const WatchBadge=()=>null,useObserveWatchCounts=()=>{},useWorkWatchStatus=()=>{},pluginError=()=>'',onPluginAuthFailure=()=>{},onPluginAuthSuccess=()=>{}
++    export default ()=>null
++  `}))
++ }}]})
++const browser=await chromium.launch({channel:'msedge',headless:true})
++try{
++ const p=await browser.newPage({viewport:{width:900,height:550}})
++ p.setDefaultTimeout(6500)
++ const errors=[]
++ p.on('pageerror',e=>errors.push(e.message))
++ let offline=false,repair=false
++ await p.route('**/*',r=>{
++  const url=new URL(r.request().url())
++  if(url.origin==='https://demo.test')return r.fulfill({contentType:'text/html',body:'<style>.hpp-library-cover{display:block;width:140px;height:155px}.hpp-poster{position:relative;height:120px}.hpp-poster img{height:100%}</style><div id="root"></div>'})
++  if(url.origin!=='http://127.0.0.1:9000')return r.abort()
++  const headers={'access-control-allow-origin':'*','cache-control':'no-store'}
++  if(offline||url.pathname==='/old0'||(!repair&&url.pathname.endsWith('1')))return r.fulfill({status:403,headers,body:''})
++  return r.fulfill({contentType:'image/svg+xml',headers,body:'<svg xmlns="http://www.w3.org/2000/svg" width="45" height="60"><rect width="45" height="60" fill="blue"/></svg>'})
++ })
++ const boot=async()=>{await p.goto('https://demo.test/');await p.addScriptTag({content:outputFiles[0].text})}
++ await boot()
++ const ready=async n=>p.waitForFunction(i=>document.querySelectorAll('.hpp-poster')[i]?.querySelector('img')?.naturalWidth===45,n)
++ await p.locator('.hpp-poster').first().waitFor()
++ await p.waitForTimeout(250)
++ console.log('initial',await p.evaluate(()=>[metrics.peak,metrics.prepared,document.querySelector('.hpp-poster img')?.naturalWidth]),errors)
++ await ready(0)
++ assert.ok(await p.evaluate(()=>metrics.detail.includes('0')))
++ assert.ok(await p.evaluate(()=>metrics.peak<=4&&metrics.prepared<25))
++ const retry=p.locator('.hpp-poster').nth(1).getByRole('button',{name:'重试封面'})
++ await retry.waitFor()
++ repair=true
++ await retry.click()
++ await ready(1)
++ assert.ok(await p.evaluate(()=>!window.opened&&host.library[0].item.cover==='old0'))
++ await p.waitForFunction(()=>metrics.live===0)
++ console.log('PASS expired address, isolated manual recovery, session budget and cleanup')
++ await p.waitForFunction(async()=>await cache.usage()>0)
++ offline=true
++ await boot()
++ await ready(0)
++ assert.equal(await p.evaluate(()=>metrics.prepared),0,'cache must survive navigation without any network')
++ await p.evaluate(()=>{host.sources[0].meta.version='2.0.0';window.render()})
++ await p.waitForFunction(()=>metrics.prepared>0)
++ console.log('PASS cache survives runtime revision changes but isolates plugin versions')
++ await p.evaluate(()=>settings())
++ await p.getByText('清空海报缓存',{exact:true}).click()
++ await p.waitForFunction(async()=>await cache.usage()===0)
++ await p.evaluate(()=>render())
++ await p.locator('.hpp-poster').first().getByRole('button',{name:'重试封面'}).waitFor()
++ offline=false
++ await p.evaluate(()=>window.dispatchEvent(new Event('online')))
++ await ready(0)
++ await p.waitForFunction(async()=>await cache.usage()>0)
++ await p.evaluate(()=>settings())
++ await p.getByRole('checkbox').uncheck()
++ await p.waitForFunction(async()=>!cache.cacheEnabled()&&await cache.usage()===0)
++ await boot()
++ await ready(0)
++ assert.equal(await p.evaluate(()=>cache.usage()),0,'disabled cache must stay empty')
++ assert.deepEqual(await p.evaluate(async()=>{
++  await cache.setCacheEnabled(true)
++  const token=cache.cacheEpoch(),img='data:image/webp;base64,AAAA'
++  await cache.clearPosters()
++  await cache.storePoster('late',img,token)
++  return [await cache.usage(),await cache.getPoster('late')??null]
++ }),[0,null])
++ console.log('PASS offline reuse, clear, online recovery, opt-out and late writes')
++ // Simulate a near-full store without writing 300 MB into a temporary profile.
++ assert.equal(await p.evaluate(async()=>{
++  const base=await new Promise(resolve=>{
++   const r=indexedDB.open('plus.favoritePosters.v1');r.onsuccess=()=>resolve(r.result)
++  })
++  const t=base.transaction(['images','sizes','stats'],'readwrite')
++  t.objectStore('sizes').put({at:1,bytes:cache.limit-2},'old')
++  t.objectStore('images').put('data:image/webp;base64,AAAA','old')
++  t.objectStore('stats').put(cache.limit-2,'bytes')
++  const img='data:image/webp;base64,BBBB'
++  await cache.storePoster('new',img,cache.cacheEpoch())
++  base.close()
++  return !await cache.getPoster('old')&&await cache.getPoster('new')===img&&await cache.usage()===img.length
++ }),true)
++ console.log('PASS oldest entry evicted when crossing cache limit')
++ assert.deepEqual(errors,[])
++}finally{await browser.close()}
 diff --git a/tests/plus/queue-player.mjs b/tests/plus/queue-player.mjs
 new file mode 100644
 index 0000000..c30df93

@@ -82,6 +82,8 @@ try{
   RequireSuccess 'playback retry'
   node tests/plus/paging.mjs
   RequireSuccess 'adaptive paging'
+  node tests/plus/poster-cache.mjs
+  RequireSuccess 'saved posters'
   node tests/plus/history.mjs
   RequireSuccess 'watch history'
   node tests/plus/tabs.mjs

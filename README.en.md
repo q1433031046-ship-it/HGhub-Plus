@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.10
+# HGhub Plus v0.5.11
 
-**[Download Windows x64 ZIP · v0.5.10](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.10/HGhub-Plus-0.5.10-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.11](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.11/HGhub-Plus-0.5.11-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Version 0.5.11 prioritizes visible posters in favorites, history and the queue. Failed images can request a fresh reference from the provider or be retried individually. Favorite thumbnails are cached locally by default (300 MB). Clear or disable this cache in Plus settings. Removing a favorite may leave a thumbnail until eviction or clearing.
 
 Version 0.5.10 moves keyboard focus into the queue when you press E and restores it when you close the queue. Category buttons keep their full click area while pressed.
 

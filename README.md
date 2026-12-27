@@ -1,12 +1,18 @@
-# HGhub Plus v0.5.10
+# HGhub Plus v0.5.11
 
-**[直接下载 Windows 64 位 · v0.5.10（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.10/HGhub-Plus-0.5.10-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.10) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.5.11（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.11/HGhub-Plus-0.5.11-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.11) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.5.10-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.5.11-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.5.11 更新内容
+
+- 收藏、历史和待看优先加载屏幕附近的海报，同时最多处理 4 张，处理完释放图片会话。
+- 旧封面失效时，若片源支持，应用会尝试从作品详情获取新地址。仍失败时可单独点「重试」，网络恢复后也会补载。来源拒绝访问或没有可用图片时，可能仍无法显示。
+- 默认在本机缓存成功加载的收藏缩略图，容量上限 300 MB，优先淘汰最久未用的图片。历史和待看只复用已收藏作品的缓存。可到「增强设置 → 海报缓存」查看用量、清空或关闭。关闭会清空缓存，已显示的图片仍可查看。取消收藏后，旧缩略图可能保留到清空或自动淘汰。
 
 ## 0.5.10 更新内容
 
@@ -113,7 +119,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.10** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.11** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 

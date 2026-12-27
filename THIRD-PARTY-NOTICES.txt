@@ -1,4 +1,4 @@
-Dependency notices for HGhub Plus 0.5.10 · Windows x64. Includes build dependencies. Unmodified registry sources are available from the listed package version URLs. Each listed component retains its license. See NOTICE.md for the upstream project.
+Dependency notices for HGhub Plus 0.5.11 · Windows x64. Includes build dependencies. Unmodified registry sources are available from the listed package version URLs. Each listed component retains its license. See NOTICE.md for the upstream project.
 adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://crates.io/crates/adler2/2.0.1
 aead 0.5.2 | MIT OR Apache-2.0 | https://crates.io/crates/aead/0.5.2
 aes 0.8.4 | MIT OR Apache-2.0 | https://crates.io/crates/aes/0.8.4
