@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.9
+# HGhub Plus v0.5.10
 
-**[Download Windows x64 ZIP · v0.5.9](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.9/HGhub-Plus-0.5.9-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.10](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.10/HGhub-Plus-0.5.10-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Version 0.5.10 moves keyboard focus into the queue when you press E and restores it when you close the queue. Category buttons keep their full click area while pressed.
 
 Version 0.5.9 keeps category groups and sources on separate rows. Scroll either row with the mouse wheel. The active item stays visible when speed results reorder the sources or the window shrinks. Tab into a row, move focus with the arrow keys, Home or End, then press Enter or Space to select.
 
