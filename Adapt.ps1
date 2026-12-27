@@ -62,6 +62,8 @@ try{
  RequireSuccess 'discovery'
  node tests/plus/downloads.test.ts
  RequireSuccess 'media validation'
+ node tests/plus/buffer.test.ts
+ RequireSuccess 'playback buffer targets'
  if($CheckOnly){return "Patch checks passed for $Tag. Build not requested."}
  $priorTarget=$env:CARGO_TARGET_DIR
  try{
@@ -90,6 +92,10 @@ try{
   RequireSuccess 'tab preloading'
   node tests/plus/controls.mjs
   RequireSuccess 'player controls'
+  node tests/plus/buffer.mjs
+  RequireSuccess 'buffer and transfer display'
+  node tests/plus/preview.mjs
+  RequireSuccess 'timeline preview'
   node tests/plus/reading.mjs
   RequireSuccess 'reader'
   node tests/plus/download-ui.mjs

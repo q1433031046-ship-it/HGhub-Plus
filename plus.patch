@@ -1,5 +1,5 @@
 diff --git a/docs/plugin-protocol/IMPLEMENTATION.md b/docs/plugin-protocol/IMPLEMENTATION.md
-index d768d61..91caf37 100644
+index d768d61..031d5ea 100644
 --- a/docs/plugin-protocol/IMPLEMENTATION.md
 +++ b/docs/plugin-protocol/IMPLEMENTATION.md
 @@ -32,6 +32,7 @@
@@ -10,6 +10,15 @@ index d768d61..91caf37 100644
  | 外部流 | 源/解析器返回 external 后由宿主生成确认目标；点播和共用播放器显示地址，点击确认才交系统打开；取消、过期及系统打开失败可见，不传头/Cookie/变换，不建立代理会话；预加载不触发外部打开 |
  | 字节变换 | 有界图片/清单/分片/密钥的原生 AES-CBC、plugin transformResource；对输出计算局部范围 |
  | 会话 | 图片批次和播放会话；释放取消传输，依赖插件停用/移除/更新/设置变更时释放；修订校验防止旧会话使用新环境 |
+@@ -134,7 +135,7 @@ API 响应缓存当前只接纳显式 `credentials:"omit"` 且无 Authorization/
+ - 预备会话最多保留 90 秒且不超过来源有效期；临近结尾可更新过期结果。插件修订、线路/解析选择、账号变化、离开与进入后台会取消或失效。预取不弹出认证或选择界面，正式播放时沿用正常错误处理。
+ - 媒体预取单次最多 15 秒；被当前播放打断后最多尝试 3 次、间隔至少 10 秒，已完成资源复用。缓存不跨会话共享；代理/安全策略变化后不命中旧缓存，释放会话取消传输。
+ - MP4 来源忽略 Range、需要整资源变换时跳过字节预取。只有强 ETag 或 Last-Modified 及完整 Content-Range 校验通过才拼接缓存前缀与上游后缀，否则正常重新请求。HLS 动态媒体清单不作为静态缓存，BYTERANGE 分片不预取；不承诺所有自适应码率都命中。
+-- 切集等新会话准备好再释放旧会话；本地进度读取与准备并行，保持视频元素，HLS 设置续播 startPosition、显式 Worker 资源及 30 秒 backBufferLength。预取不创建第二个播放器。
++- 切集等新会话准备好再释放旧会话；本地进度读取与准备并行，保持视频元素，HLS 设置续播 startPosition、显式 Worker 资源。Plus 的 Windows HLS 点播在 256 MiB 软预算下动态调整前向目标（通常 300 秒，最多 600 秒）及回看窗口（最多 90 秒），由浏览器实际容量和码率约束。原生点播按缓存命中情况和分片大小选择 3 至 8 个后续分片，预取并发仍为 2。后台标签最多保留 3 个候选并串行预备，主播放优先。预取不创建第二个播放器。回环预览请求带有仅由宿主消费的 preview=1，复用会话校验，不推进播放位置或启动下一片预取。
+ - `media.preload` / `media.preload.cancel` 为宿主内部 IPC，未增加插件 API；协议原有 `reason:preload` 不需扩展。诊断仅保留最多 200 条会话 ID、阶段与耗时，不记录取流 URL、Cookie 或令牌。
+ - 自动化证据：`scripts/test-next-episode.mjs` 检查任务复用、过期及准备/接管/预取取消；`tests/playback_performance.rs` 用本地真实 HTTP 服务检查连接复用、MP4/HLS 缓存命中、重复预取复用、版本变化/忽略 Range 回退和取消。用户已反馈 Windows/Android 播放和连播顺畅；没有真实站点前后首帧耗时对比，不代表全平台完整验收。
+ - 加载态按当前会话管理，准备新会话时不显示旧会话的暂停状态；忽略旧播放请求与 AbortError 的迟到失败，实际自动播放权限拒绝仍提供播放按钮。`scripts/test-playback-state.mjs` 覆盖播放请求竞争、显式暂停、暂停时跳转及组件销毁。
 diff --git a/index.html b/index.html
 index 959d463..1e98023 100644
 --- a/index.html
@@ -109,10 +118,10 @@ index 0000000..1f41dc5
 +  }
 +]
 diff --git a/package.json b/package.json
-index 8abb455..1d89a68 100644
+index 8abb455..4d9dee3 100644
 --- a/package.json
 +++ b/package.json
-@@ -24,6 +24,7 @@
+@@ -24,9 +24,11 @@
      "android:build": "tauri android build"
    },
    "dependencies": {
@@ -120,8 +129,12 @@ index 8abb455..1d89a68 100644
      "@tauri-apps/api": "^2.12.4",
      "clsx": "2.1.1",
      "hls.js": "1.6.19",
++    "mediabunny": "1.66.8",
+     "react": "19.2.6",
+     "react-dom": "19.2.6",
+     "tailwind-merge": "3.4.0"
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index d544ee3..de0dd1c 100644
+index d544ee3..bf37b1d 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
 @@ -8,6 +8,9 @@ importers:
@@ -134,7 +147,17 @@ index d544ee3..de0dd1c 100644
        '@tauri-apps/api':
          specifier: ^2.12.4
          version: 2.12.4
-@@ -706,6 +709,152 @@ packages:
+@@ -17,6 +20,9 @@ importers:
+       hls.js:
+         specifier: 1.6.19
+         version: 1.6.19
++      mediabunny:
++        specifier: 1.66.8
++        version: 1.66.8
+       react:
+         specifier: 19.2.6
+         version: 19.2.6
+@@ -706,6 +712,152 @@ packages:
      os: [linux]
      libc: [glibc]
  
@@ -287,7 +310,30 @@ index d544ee3..de0dd1c 100644
    '@rolldown/pluginutils@1.0.0-beta.47':
      resolution: {integrity: sha512-8QagwMH3kNCuzD8EWL8R2YPW5e4OrHNSAHRFDdmFqEwEaD/KcNKjVoumo+gP2vW5eKB2UPbM6vTYiGZX0ixLnw==}
  
-@@ -2197,6 +2346,141 @@ snapshots:
+@@ -1037,6 +1189,12 @@ packages:
+   '@types/babel__traverse@7.28.0':
+     resolution: {integrity: sha512-8PvcXf70gTDZBgt9ptxJ8elBeBjcLOAcOtoO/mPJjtji1+CdGbHgm77om1GrsPxsiE+uXIpNSK64UYaIwQXd4Q==}
+ 
++  '@types/dom-mediacapture-transform@0.1.12':
++    resolution: {integrity: sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw==}
++
++  '@types/dom-webcodecs@0.1.13':
++    resolution: {integrity: sha512-O5hkiFIcjjszPIYyUSyvScyvrBoV3NOEEZx/pMlsu44TKzWNkLVBBxnxJz42in5n3QIolYOcBYFCPZZ0h8SkwQ==}
++
+   '@types/estree@1.0.10':
+     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
+ 
+@@ -1298,6 +1456,9 @@ packages:
+   mdurl@2.1.0:
+     resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
+ 
++  mediabunny@1.66.8:
++    resolution: {integrity: sha512-/1FZuI/nWLOxvDSNTyTh5dYaVenQvAzfBm3c+jkVCiaPeuR1rSoEKS5plM8l8cJxp2TLD3BhNNtYVp4lHkh4Og==}
++
+   ms@2.1.3:
+     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
+ 
+@@ -2197,6 +2358,141 @@ snapshots:
    '@napi-rs/lzma-linux-x64-gnu@1.5.1':
      optional: true
  
@@ -429,6 +475,31 @@ index d544ee3..de0dd1c 100644
    '@rolldown/pluginutils@1.0.0-beta.47': {}
  
    '@rollup/rollup-android-arm-eabi@4.67.4':
+@@ -2415,6 +2711,12 @@ snapshots:
+     dependencies:
+       '@babel/types': 7.29.11
+ 
++  '@types/dom-mediacapture-transform@0.1.12':
++    dependencies:
++      '@types/dom-webcodecs': 0.1.13
++
++  '@types/dom-webcodecs@0.1.13': {}
++
+   '@types/estree@1.0.10': {}
+ 
+   '@types/node@22.19.17':
+@@ -2645,6 +2947,11 @@ snapshots:
+ 
+   mdurl@2.1.0: {}
+ 
++  mediabunny@1.66.8:
++    dependencies:
++      '@types/dom-mediacapture-transform': 0.1.12
++      '@types/dom-webcodecs': 0.1.13
++
+   ms@2.1.3: {}
+ 
+   nanoid@3.3.20: {}
 diff --git a/scripts/test-app-updates.mjs b/scripts/test-app-updates.mjs
 index 57e37d7..a82c56f 100644
 --- a/scripts/test-app-updates.mjs
@@ -525,10 +596,18 @@ index f6a3c24..19f0c32 100644
          "media.preload" => {
              manager
 diff --git a/src-tauri/crates/hpp/src/media.rs b/src-tauri/crates/hpp/src/media.rs
-index 0308157..6c61f74 100644
+index 0308157..a524d84 100644
 --- a/src-tauri/crates/hpp/src/media.rs
 +++ b/src-tauri/crates/hpp/src/media.rs
-@@ -104,6 +104,7 @@ impl Drop for ColdForegroundGuard {
+@@ -32,6 +32,7 @@ const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+ const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+ static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
+     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
++static PREVIEW_TRANSFERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+ static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
+     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+ mod prefetch;
+@@ -104,6 +105,7 @@ impl Drop for ColdForegroundGuard {
      }
  }
  struct Session {
@@ -536,7 +615,7 @@ index 0308157..6c61f74 100644
      version: u64,
      refresh_input: Option<refresh::Input>,
      prepared: Mutex<Option<PreparedMedia>>,
-@@ -205,6 +206,9 @@ impl MediaSessions {
+@@ -205,6 +207,9 @@ impl MediaSessions {
              }
          });
      }
@@ -546,7 +625,7 @@ index 0308157..6c61f74 100644
      pub fn release(&self, id: &str) {
          if let Some(s) = self.sessions.lock().unwrap().remove(id) {
              s.cancel.cancel();
-@@ -366,6 +370,7 @@ impl PluginManager {
+@@ -366,6 +371,7 @@ impl PluginManager {
              ),
          )]);
          let session = Arc::new(Session {
@@ -554,7 +633,7 @@ index 0308157..6c61f74 100644
              version: 0,
              refresh_input: None,
              prepared: Mutex::new(None),
-@@ -541,6 +546,15 @@ impl PluginManager {
+@@ -541,6 +547,15 @@ impl PluginManager {
              .collect::<Vec<_>>();
          if selected["kind"] == "page" {
              let url = selected["url"].as_str().unwrap();
@@ -570,7 +649,7 @@ index 0308157..6c61f74 100644
              let host = crate::resolver_preferences::hostname(
                  url::Url::parse(url).unwrap().host_str().unwrap(),
              )?;
-@@ -696,6 +710,7 @@ impl PluginManager {
+@@ -696,6 +711,7 @@ impl PluginManager {
              }
          }
          let session = Arc::new(Session {
@@ -578,7 +657,125 @@ index 0308157..6c61f74 100644
              version: replacement.as_ref().map_or(0, |(_, old)| old.version + 1),
              refresh_input: Some(refresh_input),
              prepared: Mutex::new(None),
-@@ -1066,7 +1081,10 @@ async fn proxy_upstream(
+@@ -867,7 +883,27 @@ async fn serve_resource(
+             .get(index)
+             .cloned()
+             .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体资源不存在"))?;
+-        let (gate, foreground) = if resource.kind == "image" {
++        // Thumbnail requests use the same checked resources, but are not player seeks.
++        let preview = resource.kind != "image" && query.get("preview").is_some_and(|v| v == "1");
++        let mut preview_slot = None;
++        let (gate, foreground) = if preview {
++            let policy = prefetch::current_policy(&session, &resource);
++            if let Some(item) = session.prefetch.get_cached(index, policy) {
++                return prefetch::build_cached_response(&item, &method, &headers);
++            }
++            preview_slot = PREVIEW_TRANSFERS.try_acquire().ok();
++            if preview_slot.is_none()
++                || MEDIA_TRANSFERS.available_permits() < 2
++                || manager.sessions.cold_foreground.load(Ordering::Acquire) > 0
++                || session.prefetch.is_fetching(index)
++                || prefetch::is_host_backed_off(&resource.url)
++            {
++                let mut busy = Response::new(Body::empty());
++                *busy.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
++                return Ok(busy);
++            }
++            (&*MEDIA_TRANSFERS, None)
++        } else if resource.kind == "image" {
+             (&*IMAGE_TRANSFERS, None)
+         } else {
+             // Foreground media interrupts idle next-episode preloads and other sessions'
+@@ -882,15 +918,23 @@ async fn serve_resource(
+             }
+             (&*MEDIA_TRANSFERS, Some(Foreground(manager.sessions.foreground.clone())))
+         };
+-        let permit = tokio::select! {
+-            _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
+-            value = gate.clone().acquire_owned() => value.map_err(|_| PluginError::cancelled())?,
++        let permit = if preview {
++            gate.clone().try_acquire_owned().map_err(|_| PluginError::cancelled())?
++        } else {
++            tokio::select! {
++                _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
++                value = gate.clone().acquire_owned() => value.map_err(|_| PluginError::cancelled())?,
++            }
++        };
++        let response = if preview {
++            read_resource(&manager, &session, &id, resource, method, headers, ReadMode::Preview).await?
++        } else {
++            proxy(&manager, &session, &id, index, resource, method, headers).await?
+         };
+-        let response = proxy(&manager, &session, &id, index, resource, method, headers).await?;
+         let (parts, body) = response.into_parts();
+         // Keep the permit for the streamed body, not only until response headers.
+         let stream = body.into_data_stream().map(move |chunk| {
+-            let _keep = (&permit, &foreground);
++            let _keep = (&permit, &foreground, &preview_slot);
+             chunk
+         });
+         Ok(Response::from_parts(parts, Body::from_stream(stream)))
+@@ -946,17 +990,26 @@ async fn proxy(
+         return Ok(response);
+     }
+     let (parts, body) = response.into_parts();
++    // A fixed-length HTTP body may be dropped immediately after the last byte.
++    // Do not require another poll for EOF in that case.
++    let expected = parts.headers.get("content-length")
++        .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+     let stream = futures_util::stream::unfold(
+-        (body.into_data_stream(), guard, false),
+-        |(mut inner, mut guard, mut failed)| async move {
++        (body.into_data_stream(), guard, 0u64, false),
++        move |(mut inner, mut guard, mut bytes, mut failed)| async move {
+             match inner.next().await {
+-                Some(Ok(chunk)) => Some((Ok(chunk), (inner, guard, failed))),
++                Some(Ok(chunk)) => {
++                    bytes = bytes.saturating_add(chunk.len() as u64);
++                    guard.mark_completed(!failed && bytes > 0 && expected == Some(bytes));
++                    Some((Ok(chunk), (inner, guard, bytes, failed)))
++                }
+                 Some(Err(err)) => {
+                     failed = true;
+-                    Some((Err(err), (inner, guard, failed)))
++                    guard.mark_completed(false);
++                    Some((Err(err), (inner, guard, bytes, failed)))
+                 }
+                 None => {
+-                    guard.mark_completed(!failed);
++                    guard.mark_completed(!failed && bytes > 0 && expected.is_none_or(|n| n == bytes));
+                     None
+                 }
+             }
+@@ -999,6 +1052,27 @@ async fn proxy_upstream(
+     incoming: HeaderMap,
+     buffer_limit: usize,
+ ) -> Result<Response<Body>> {
++    read_resource(manager, session, id, r, method, incoming, ReadMode::Playback(buffer_limit)).await
++}
++
++enum ReadMode {
++    Playback(usize),
++    Preview,
++}
++
++async fn read_resource(
++    manager: &Arc<PluginManager>,
++    session: &Arc<Session>,
++    id: &str,
++    r: Resource,
++    method: Method,
++    incoming: HeaderMap,
++    mode: ReadMode,
++) -> Result<Response<Body>> {
++    let buffer_limit = match mode {
++        ReadMode::Playback(limit) => limit,
++        ReadMode::Preview => 6 * 1024 * 1024,
++    };
+     let network = &session.providers[&r.provider].0;
+     let transform = r.transforms.get(&r.kind).filter(|v| !v.is_null());
+     let buffered =
+@@ -1066,7 +1140,10 @@ async fn proxy_upstream(
              }
          }
          let cancel = session.cancel.clone();
@@ -590,7 +787,7 @@ index 0308157..6c61f74 100644
          let body = if method == Method::HEAD {
              Body::empty()
          } else {
-@@ -1081,6 +1099,7 @@ async fn proxy_upstream(
+@@ -1081,6 +1158,7 @@ async fn proxy_upstream(
          let Some(chunk) = chunk else {
              break;
          };
@@ -598,11 +795,156 @@ index 0308157..6c61f74 100644
          if data.len() + chunk.len() > buffer_limit {
              return Err(PluginError::invalid("媒体资源超过缓冲预算"));
          }
+@@ -1178,7 +1256,9 @@ async fn proxy_upstream(
+             Ok(format!("{base}/hpp/{id}/{index}?v={}", session.version))
+         })?
+         .into_bytes();
+-        session.prefetch.record_playlist(playlist_index, plan);
++        if matches!(mode, ReadMode::Playback(_)) {
++            session.prefetch.record_playlist(playlist_index, plan);
++        }
+         content_type = "application/vnd.apple.mpegurl".into();
+     }
+     if r.subtitle_format.as_deref() == Some("srt") {
 diff --git a/src-tauri/crates/hpp/src/media/prefetch.rs b/src-tauri/crates/hpp/src/media/prefetch.rs
-index 26524a3..a857fca 100644
+index 26524a3..a32bb03 100644
 --- a/src-tauri/crates/hpp/src/media/prefetch.rs
 +++ b/src-tauri/crates/hpp/src/media/prefetch.rs
-@@ -929,6 +929,7 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/root.m3u8',format:
+@@ -20,7 +20,7 @@ pub(super) const GLOBAL_PREFETCH_BUDGET: usize = 48 * 1024 * 1024;
+ pub(super) const GLOBAL_PREFETCH_BUDGET: usize = 128 * 1024 * 1024;
+ 
+ const PREFETCH_TTL: Duration = Duration::from_secs(300);
+-const LOOKAHEAD_WINDOW: usize = 2;
++const MIN_WINDOW: usize = if cfg!(target_os = "windows") { 3 } else { 2 };
+ const RENDITION_TTL: Duration = Duration::from_secs(20);
+ const PREFETCH_BODY_TIMEOUT: Duration = Duration::from_secs(30);
+ const INFLIGHT_JOIN_TIMEOUT: Duration = Duration::from_secs(10);
+@@ -77,6 +77,7 @@ pub(super) struct PrefetchState {
+     playlist_plans: Mutex<HashMap<usize, PlaylistPlan>>,
+     oversized_segments: AtomicBool,
+     session_bytes: AtomicUsize,
++    lookahead: AtomicUsize,
+ }
+ 
+ impl Drop for PrefetchState {
+@@ -144,7 +145,7 @@ pub(super) fn clear_host_backoff_for_test() {
+     HOST_BACKOFF.lock().unwrap().clear();
+ }
+ 
+-fn current_policy(session: &Session, r: &Resource) -> (u64, bool) {
++pub(super) fn current_policy(session: &Session, r: &Resource) -> (u64, bool) {
+     (
+         crate::proxy::generation(),
+         session.providers[&r.provider].0.strict(),
+@@ -160,6 +161,24 @@ fn has_plugin_transform(r: &Resource) -> bool {
+ }
+ 
+ impl PrefetchState {
++    fn window(&self) -> usize {
++        self.lookahead.load(Ordering::Relaxed).max(MIN_WINDOW)
++    }
++
++    // Only expand on ready cache hits. A seek, miss or in-flight wait yields to playback.
++    fn observe_segment(&self, ready: bool, bytes: usize) {
++        if !cfg!(target_os = "windows") {
++            return;
++        }
++        let next = if ready && bytes > 0 {
++            let capacity = (SESSION_PREFETCH_BUDGET / bytes).saturating_sub(1);
++            (self.window() + 1).min(capacity).clamp(MIN_WINDOW, 8)
++        } else {
++            MIN_WINDOW
++        };
++        self.lookahead.store(next, Ordering::Relaxed);
++    }
++
+     pub(super) fn record_playlist(&self, playlist_index: usize, plan: PlaylistPlan) {
+         if plan.is_vod && !plan.segments.is_empty() {
+             let shared = Arc::new(plan.segments.clone());
+@@ -319,6 +338,10 @@ impl PrefetchState {
+         None
+     }
+ 
++    pub(super) fn is_fetching(&self, index: usize) -> bool {
++        self.inflight.lock().unwrap().contains_key(&index)
++    }
++
+     fn get_inflight(&self, index: usize) -> Option<watch::Receiver<Option<FlightOutcome>>> {
+         let inflight = self.inflight.lock().unwrap();
+         inflight.get(&index).map(|i| i.rx.clone())
+@@ -485,14 +508,18 @@ pub(super) async fn try_serve_prefetched(
+     }
+     let policy = current_policy(session, r);
+     if let Some(item) = session.prefetch.get_cached(index, policy) {
+-        if tracked_segment {
++        if tracked_segment && *method == Method::GET {
++            session.prefetch.observe_segment(true, item.data.len());
+             spawn_lookahead(manager, session, id, index);
+         }
+         return Ok(Some(build_cached_response(&item, method, incoming)?));
+     }
++    if tracked_segment && *method == Method::GET {
++        session.prefetch.observe_segment(false, 0);
++    }
+     if let Some(mut rx) = session.prefetch.get_inflight(index) {
+         if tracked_segment {
+-            let mut keep = session.prefetch.active_window_indices(LOOKAHEAD_WINDOW);
++            let mut keep = session.prefetch.active_window_indices(session.prefetch.window());
+             if !keep.contains(&index) {
+                 keep.push(index);
+             }
+@@ -537,7 +564,7 @@ pub(super) async fn try_serve_prefetched(
+     // while separate video + audio HLS renditions do not abort one another.
+     if r.kind == "segment" && *method == Method::GET {
+         if tracked_segment {
+-            let keep = session.prefetch.active_window_indices(LOOKAHEAD_WINDOW);
++            let keep = session.prefetch.active_window_indices(session.prefetch.window());
+             session.prefetch.cancel_outside_window(&keep);
+         } else {
+             session.prefetch.cancel_all();
+@@ -546,7 +573,7 @@ pub(super) async fn try_serve_prefetched(
+     Ok(None)
+ }
+ 
+-/// Schedule lookahead prefetch for the next `LOOKAHEAD_WINDOW` segments after
++/// Schedule lookahead prefetch for the current adaptive window after
+ /// `current_index`, cancelling any stale out-of-window tasks (Seek protection).
+ /// Skips spawning new background downloads while a cold foreground segment is active
+ /// or the host is currently under 429/503 backoff.
+@@ -572,7 +599,7 @@ pub(super) fn spawn_lookahead(
+     {
+         0
+     } else {
+-        LOOKAHEAD_WINDOW
++        session.prefetch.window()
+     };
+     let next = session.prefetch.next_segments(current_index, window);
+     let mut keep = session.prefetch.active_window_indices(window);
+@@ -885,6 +912,23 @@ mod tests {
+     use axum::{http::Uri, routing::any};
+     use std::sync::atomic::AtomicUsize;
+ 
++    #[cfg(target_os = "windows")]
++    #[test]
++    fn adaptive_window_respects_hits_misses_and_segment_size() {
++        let state = PrefetchState::default();
++        assert_eq!(state.window(), 3);
++        for _ in 0..12 {
++            state.observe_segment(true, 512 * 1024);
++        }
++        assert_eq!(state.window(), 8);
++        state.observe_segment(true, 10 * 1024 * 1024);
++        assert_eq!(state.window(), 3);
++        state.observe_segment(true, 1024);
++        assert_eq!(state.window(), 4);
++        state.observe_segment(false, 0);
++        assert_eq!(state.window(), 3);
++    }
++
+     #[tokio::test]
+     async fn single_connection_prefetch_caches_large_1080p_segment_and_respects_cold_foreground() {
+         clear_host_backoff_for_test();
+@@ -929,6 +973,7 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/root.m3u8',format:
          manager.import_code(source, None, false).await.unwrap();
          let net = manager.network("fixture.prefetch").await.unwrap();
          let session = Arc::new(Session {
@@ -610,7 +952,7 @@ index 26524a3..a857fca 100644
              version: 0,
              refresh_input: None,
              prepared: Mutex::new(None),
-@@ -1129,6 +1130,7 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/root.m3u8',format:
+@@ -1129,6 +1174,7 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/root.m3u8',format:
              })
              .collect();
          let session = Arc::new(Session {
@@ -862,6 +1204,47 @@ index 1d1c8eb..1a1cdb5 100644
      server.abort();
  }
  
+diff --git a/src-tauri/crates/hpp/tests/playback_performance.rs b/src-tauri/crates/hpp/tests/playback_performance.rs
+index 302750a..fb30eeb 100644
+--- a/src-tauri/crates/hpp/tests/playback_performance.rs
++++ b/src-tauri/crates/hpp/tests/playback_performance.rs
+@@ -290,5 +290,36 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'
+         }
+         manager.sessions.release(&media.session_id);
+     }
++    // Preview reads must never move the player's lookahead window.
++    let media = manager
++        .prepare_media(
++            "fixture.performance",
++            json!({"mediaId":"hls","episodeId":"one","reason":"preload","codecs":["h264"]}),
++            0, None, uuid::Uuid::new_v4().to_string(),
++        )
++        .await.unwrap();
++    seen.lock().unwrap().clear();
++    let root = client.get(&media.url).send().await.unwrap().text().await.unwrap();
++    let variant = root.lines().find(|line| line.starts_with("http:")).unwrap();
++    let manifest = client.get(variant).send().await.unwrap().text().await.unwrap();
++    let first = manifest.lines().find(|line| line.starts_with("http:")).unwrap();
++    let preview = format!("{first}&preview=1");
++    let stale = preview.replace("?v=0", "?v=1");
++    assert_ne!(stale, preview);
++    assert_eq!(client.get(stale).send().await.unwrap().status(), 410);
++    let frame = client.get(&preview).send().await.unwrap();
++    assert_eq!(frame.bytes().await.unwrap().as_ref(), b"fixture");
++    let next_requested = || seen.lock().unwrap().iter().any(|r| r.0 == "/two.m4s");
++    tokio::time::sleep(std::time::Duration::from_millis(180)).await;
++    assert!(!next_requested(), "preview unexpectedly started downloading the next segment");
++    let normal = client.get(first).send().await.unwrap();
++    assert_eq!(normal.bytes().await.unwrap().as_ref(), b"fixture");
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        while !next_requested() {
++            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
++        }
++    }).await.expect("foreground playback must retain lookahead");
++    manager.sessions.release(&media.session_id);
++    assert_eq!(client.get(&preview).send().await.unwrap().status(), 404);
+     server.abort();
+ }
 diff --git a/src-tauri/crates/hpp/tests/playback_selection.rs b/src-tauri/crates/hpp/tests/playback_selection.rs
 index 2b986fa..31d4d0a 100644
 --- a/src-tauri/crates/hpp/tests/playback_selection.rs
@@ -1419,7 +1802,7 @@ index 0000000..a5c320d
 +    }
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..1b73935 100644
+index 5b5d679..6fb5e2f 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -1428,7 +1811,7 @@ index 5b5d679..1b73935 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.5.11",
++  "version": "0.6.1",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -1657,18 +2040,19 @@ index 0b90dba..3aa50f7 100644
        </div>
      </nav>
 diff --git a/src/components/Feed.tsx b/src/components/Feed.tsx
-index 3f69fc3..1154d6e 100644
+index 3f69fc3..1360d0f 100644
 --- a/src/components/Feed.tsx
 +++ b/src/components/Feed.tsx
-@@ -1,5 +1,7 @@
+@@ -1,5 +1,8 @@
  import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
  import { getCurrentWindow } from "@tauri-apps/api/window";
++import type {BufferInfo} from '../plus/buffer'
 +import {Transfer} from '../plus/Transfer'
-+import {seekKey} from "../plus/seekKey";
++import {seekKey, SEEK_STEP_SECONDS} from "../plus/seekKey";
  import { setMobileOrientation } from "../orientation";
  import { isMobile, platform } from "../environment";
  import { fmtTime } from "../format";
-@@ -32,13 +34,15 @@ export interface FeedPresentation {
+@@ -32,13 +35,15 @@ export interface FeedPresentation {
  }
  export interface FeedProps extends FeedPresentation {
    media: PreparedMedia | null; position: number; active?: boolean; preparing?: boolean; error?: string; onRetry?: () => void;
@@ -1685,7 +2069,7 @@ index 3f69fc3..1154d6e 100644
   previewBadge, title="", author="", description="", score, poster:posterUrl, episodeLabel="", qualityLabel, episodeCount=0, favorite=false, onFavorite,
   playIntent=0, mode="full", onOpenDetail, panels={}, social, onPanelChange, onBack, onNext, onPrevious, onNextEpisode, onPreviousEpisode, queueIndex=0, total=1, previousPreview, nextPreview}: FeedProps) {
    const store=useStore(), {muted,setMuted,volume,setVolume}=store;
-@@ -50,6 +54,12 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -50,12 +55,18 @@ export default function Feed({media, position, active=true, preparing=false, err
    const [hint,setHint]=useState("");
    const toast=(message:string,_kind?:string)=>setHint(message);
    useEffect(()=>{if(!hint)return;const t=window.setTimeout(()=>setHint(""),2200);return()=>window.clearTimeout(t);},[hint]);
@@ -1698,7 +2082,22 @@ index 3f69fc3..1154d6e 100644
    const [subtitle,setSubtitle]=useState(-1);
    useEffect(()=>setSubtitle(media?.playback.subtitles?.filter(t=>t.format==="vtt").findIndex(t=>t.default)??-1),[playKey]);
    const [playbackTime, setTime] = useState(0);
-@@ -149,7 +159,34 @@ export default function Feed({media, position, active=true, preparing=false, err
+   const [duration, setDuration] = useState(0);
+   const [vsize, setVsize] = useState<{ key: string; w: number; h: number }>();
+-  const [buffered, setBuffered] = useState(0);
++  const [buffered, setBuffered] = useState<BufferInfo>({ahead:0,spans:[]});
+   const [playback, setPlayback] = useState<{ key: string; phase: 'loading' | 'playing' | 'paused' }>({ key: playKey, phase: 'loading' });
+   const phase = preparing || playback.key !== playKey ? 'loading' : playback.phase;
+   const paused = phase === 'paused', waiting = phase === 'loading';
+@@ -108,6 +119,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+     stopIdleTimer();
+     if (!isDesktop && !autoHideMobile) return;
+     idleTimer.current = window.setTimeout(() => {
++      if (isDesktop && boxRef.current?.querySelector(".desktop-seek .hg-scrub:not([hidden])")) return;
+       if (autoHideMobile && CSS.supports("selector(:focus-visible)") && boxRef.current?.querySelector(":focus-visible")) return;
+       setIdle(true);
+     }, 2800);
+@@ -149,8 +161,36 @@ export default function Feed({media, position, active=true, preparing=false, err
    } | null>(null);
  
    /* 倍速：长按 / 锁定 → 2.0x，否则用基准倍速 */
@@ -1732,9 +2131,11 @@ index 3f69fc3..1154d6e 100644
 +      window.removeEventListener('blur',reset);window.removeEventListener('pointerdown',reset)}
 +  },[active,controlsLocked,store.dock,panel,playKey])
    /* 进度条显示百分比（拖动时用拖动值） */
++  const previewReady=buffered.ahead>=Math.min(8*Math.max(1,effRate),Math.max(.1,duration-playbackTime-.1));
    const barProgress = barPct ?? (duration ? time / duration : 0);
    const hasVideoSize = vsize?.key === playKey && vsize.h > 0;
-@@ -231,24 +268,44 @@ export default function Feed({media, position, active=true, preparing=false, err
+   const isLandscapeVideo = hasVideoSize && vsize.w > vsize.h;
+@@ -231,24 +271,44 @@ export default function Feed({media, position, active=true, preparing=false, err
    useEffect(()=>{videoRef.current?.rate(effRate);},[effRate,playKey]);
    useEffect(()=>{if(!panel || !active)return;return registerBackHandler(()=>{setPanel(null);return true;},10);},[panel,active]);
    useEffect(()=>{const sync=()=>setFullscreen(!!document.fullscreenElement);document.addEventListener("fullscreenchange",sync);return()=>document.removeEventListener("fullscreenchange",sync);},[]);
@@ -1745,7 +2146,7 @@ index 3f69fc3..1154d6e 100644
 +      const api=videoRef.current,video=api?.el()
 +      if(!api||!video)return
 +      if((e as CustomEvent).detail==="toggle")api.toggle()
-+      else api.seek(video.currentTime+3)
++      else if ((e as CustomEvent).detail==="forward") api.seek(video.currentTime + SEEK_STEP_SECONDS)
 +    }
 +    root.addEventListener("plus-mini-command",command)
 +    return ()=>root.removeEventListener("plus-mini-command",command)
@@ -1784,7 +2185,7 @@ index 3f69fc3..1154d6e 100644
    const showDetails = () => { if (!isDesktop && fs) { setPanel('detail'); return; } setPanel(null); if (onOpenDetail) onOpenDetail(); else setPanel("detail"); };
    const panelContent=panel && <><header className="legacy-panel-heading"><h2>{{detail:"作品详情",episodes:"选集",comments:"评论",playback:"画质与线路",more:"更多播放选项"}[panel]}</h2><button aria-label="关闭面板" onClick={()=>setPanel(null)}><IClose size={18}/></button></header><div className="legacy-panel-body">
      {panel === "more" ? <div className="hg-more-menu">
-@@ -262,7 +319,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -262,7 +322,7 @@ export default function Feed({media, position, active=true, preparing=false, err
        <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{setMuted(false);setVolume(Number(e.target.value));}}/></label>
        <button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
        <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button>
@@ -1793,7 +2194,7 @@ index 3f69fc3..1154d6e 100644
        {onBack&&<button onClick={onBack}><IBack size={19}/>退出播放</button>}
      </div> : panels[panel]}
      {panel==="playback"&&media?.playback.subtitles?.some(t=>t.format==="vtt")&&<label className="flex flex-col gap-2 mt-4">字幕<select aria-label="字幕" value={subtitle} onChange={e=>{const n=Number(e.target.value);setSubtitle(n);const v=videoRef.current?.el();if(v)Array.from(v.textTracks).forEach((t,i)=>{t.mode=i===n?"showing":"disabled";});}}><option value={-1}>字幕关闭</option>{media.playback.subtitles.filter(t=>t.format==="vtt").map((t,i)=><option key={t.url} value={i}>{t.label||t.language||`字幕 ${i+1}`}</option>)}</select></label>}
-@@ -662,10 +719,11 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -662,10 +722,11 @@ export default function Feed({media, position, active=true, preparing=false, err
                        </button>
                      </div>
                    )}
@@ -1806,7 +2207,7 @@ index 3f69fc3..1154d6e 100644
                      <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
                        <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
                          <span>视频暂时无法加载</span>
-@@ -674,6 +732,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -674,6 +735,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                            onClick={() => { setErr(""); onRetry?.(); }}>
                            重新加载
                          </button>
@@ -1814,7 +2215,7 @@ index 3f69fc3..1154d6e 100644
                        </div>
                      </div>
                    )}
-@@ -786,6 +845,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -786,6 +848,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                        onClick={() => { setErr(""); setPhase('loading'); onRetry?.(); }}>
                        重新加载
                      </button>
@@ -1822,12 +2223,12 @@ index 3f69fc3..1154d6e 100644
                    </div>
                  </div>
                )}
-@@ -843,7 +903,13 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -843,7 +906,13 @@ export default function Feed({media, position, active=true, preparing=false, err
                  {onBack&&<button aria-label="返回" onClick={onBack}><IBack size={22}/></button>}
                  <div className="hg-watch-title"><h1>{title}</h1><p>{episodeLabel ? `${episodeLabel}${episodeCount?` / 共 ${episodeCount} 集`:""}` : author}{qualityLabel ? ` · ${qualityLabel}` : ""}</p></div>
                  {!isDesktop&&<><button aria-label={muted?"取消静音":"静音"} onClick={()=>setMuted(v=>!v)}>{muted?<IVolMute size={23}/>:<IVol size={23}/>}</button>{panels.episodes&&<button aria-label="选集" onClick={()=>setPanel("episodes")}><IList size={24}/></button>}<button aria-label="更多" onClick={()=>setPanel("more")}><IMore size={24}/></button></>}
 -                {isDesktop&&store.watching&&<PlaybackWindowActions/>}
-+                {active&&isDesktop&&media&&<Transfer title={title} quality={qualityLabel} key={playKey} media={media} hint={setHint}/>}
++                {active&&isDesktop&&media&&<Transfer ahead={buffered.ahead} title={title} quality={qualityLabel} key={playKey} media={media} hint={setHint}/>}
 +                {isDesktop&&<button type="button" className="plus-original"
 +                  title={originalPageHost || "片源未提供可用的原片网页"}
 +                  onClick={()=>{if(onOpenOriginalPage)void onOpenOriginalPage().catch(()=>setHint("无法打开浏览器"));else setHint(preparing?"正在获取原片网页":"片源未提供可用的原片网页");}}>
@@ -1837,7 +2238,22 @@ index 3f69fc3..1154d6e 100644
                </header>}
              </section>
            );
-@@ -864,7 +930,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -853,18 +922,21 @@ export default function Feed({media, position, active=true, preparing=false, err
+       {/* 桌面控制条 */}
+       {!preview && (isDesktop || (!fs && !clean)) && (
+         <PlayerControls
+-          paused={paused} time={time} duration={duration} buffered={buffered} rate={rate}
++          paused={paused} time={time} duration={duration} buffered={buffered.spans} rate={rate}
+           muted={muted} volume={volume} theater={theater} fullscreen={fullscreen}
+           visible={active && (!isDesktop || !idle || paused || !!panel)}
+           seekEnabled={active && !controlsLocked}
++          onSeekLeave={wake}
+           seekKey={playKey}
++          previewMedia={active && !err && media ? media : undefined}
++          previewReady={!waiting && (previewReady || (paused && buffered.ahead>0))}
+           nextDisabled={!onNextEpisode}
+           nextTitle="下一集"
+           onToggle={() => videoRef.current?.toggle()}
            onSeek={(t, source) => { videoRef.current?.seek(t, source); setTime(t); }}
            onRate={(r) => { setRate(r); videoRef.current?.rate(r); }}
            onMute={() => setMuted((m) => !m)}
@@ -1847,18 +2263,57 @@ index 3f69fc3..1154d6e 100644
            onPip={togglePip}
            onLock={lockControls}
 diff --git a/src/components/PlayerControls.tsx b/src/components/PlayerControls.tsx
-index 25d8c99..9501a38 100644
+index 25d8c99..7d1d1ee 100644
 --- a/src/components/PlayerControls.tsx
 +++ b/src/components/PlayerControls.tsx
-@@ -37,6 +37,7 @@ type Props = {
+@@ -4,13 +4,19 @@ import { registerBackHandler } from "../back";
+ import { useSeekInput } from "../useSeekInput";
+ import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
+ 
++import { TimelinePreview } from "../plus/Preview";
++import type { PreviewMedia } from "../plus/previewFrames";
++
+ type Props = {
++  previewMedia?: PreviewMedia;
++  previewReady?: boolean;
++  onSeekLeave?: () => void;
+   favorite?: boolean; onFavorite?: () => void;
+   mobile?: boolean; onEpisodes?: () => void; onMore?: () => void;
+   paused: boolean;
+   time: number;
+   duration: number;
+-  buffered?: number;
++  buffered?: [number,number][];
+   rate: number;
+   muted: boolean;
+   volume: number;
+@@ -37,9 +43,10 @@ type Props = {
  const clock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
  const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
  
 +import {ExtraControls} from '../plus/Viewport'
  export default function PlayerControls({
-   favorite=false, onFavorite, mobile=false, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
-   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
-@@ -178,7 +179,7 @@ export default function PlayerControls({
+-  favorite=false, onFavorite, mobile=false, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
+-  visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
++  favorite=false, onFavorite, mobile=false, onEpisodes, onMore, paused, time, duration, buffered = [], rate, muted, volume, theater = false, fullscreen = false,
++  onSeekLeave, previewMedia, previewReady = false, visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
+ }: Props) {
+   const [speedOpen, setSpeedOpen] = useState(false);
+   const [speedIndex, setSpeedIndex] = useState(() => Math.max(0, SPEEDS.indexOf(rate)));
+@@ -123,9 +130,10 @@ export default function PlayerControls({
+       onPointerDown={(e) => e.stopPropagation()}>
+       {!mobile&&<div className="hg-player-times"><span>{clock(seek.time)}</span><span>{clock(duration)}</span></div>}
+       {mobile&&<div className="hg-player-times is-mobile"><span>{clock(seek.time)}</span><span>{clock(duration)}</span></div>}
+-      <div className={`desktop-seek ${seekEnabled ? "is-seekable" : ""}`}>
++      <div onPointerLeave={mobile ? undefined : onSeekLeave} className={`desktop-seek ${seekEnabled ? "is-seekable" : ""}`}>
++        {!mobile && previewMedia && <TimelinePreview key={seekKey} media={previewMedia} duration={duration} ready={previewReady} visible={visible && seekEnabled}/>}
+         <div className="desktop-seek-track">
+-          <span className="desktop-seek-buffer" style={{ width: `${Math.min(1, buffered) * 100}%` }} />
++          {buffered.map(([start,end],i)=><span key={i} className="desktop-seek-buffer" style={{left:start+'%',width:(end-start)+'%'}}/> )}
+           <span className="desktop-seek-played" style={{ width: `${pct}%` }} />
+         </div>
+         <input aria-label="播放进度" type="range" {...seek.inputProps} />
+@@ -178,7 +186,7 @@ export default function PlayerControls({
          <button className="player-control" aria-label={fullscreen ? "退出全屏" : "全屏"} data-tooltip={fullscreen ? "退出全屏 Esc" : "全屏 F"} onClick={onFullscreen}>
            {fullscreen ? <ICompress size={19} strokeWidth={1.6} /> : <IExpand size={19} strokeWidth={1.6} />}
          </button>
@@ -1868,10 +2323,25 @@ index 25d8c99..9501a38 100644
      </div>
    );
 diff --git a/src/components/VideoSurface.tsx b/src/components/VideoSurface.tsx
-index 2d500b9..844b5fe 100644
+index 2d500b9..b2f3fa1 100644
 --- a/src/components/VideoSurface.tsx
 +++ b/src/components/VideoSurface.tsx
-@@ -23,6 +23,7 @@ interface Props {
+@@ -1,5 +1,6 @@
+ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+ import Hls from "hls.js";
++import {limits,snapshot,type BufferInfo} from '../plus/buffer';
+ import workerPath from 'hls.js/dist/hls.worker.js?url';
+ import { hlsPlaybackPath } from '../plugins/mediaCapabilities';
+ import { playbackTiming } from '../plugins/playbackTiming';
+@@ -16,13 +17,14 @@ interface Props {
+   poster?: string; muted: boolean; volume: number; rate: number; fit: "contain" | "cover";
+   scale: number; panX: number; panY: number; isGesturing: boolean;
+   onClick: () => void; onTime: (t: number) => void; onDuration: (d: number) => void;
+-  onSize: (w: number,h: number) => void; onBuffered: (fraction: number) => void;
++  onSize: (w: number,h: number) => void; onBuffered: (info: BufferInfo) => void;
+   onBuffer?: (seconds: number) => void;
+   onPlaying: () => void; onPause: () => void; onWaiting: () => void;
+   onEnded?: () => void; onError: () => void;
  }
  
  /** Same surface/handle as the original player, loading only host-prepared media URLs. */
@@ -1879,7 +2349,7 @@ index 2d500b9..844b5fe 100644
  export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwarded) {
    const ref=useRef<HTMLVideoElement>(null), latest=useRef(props), hls=useRef<Hls|null>(null);
    const hlsState=useRef<{ url: string; manifestParsed: boolean; manifestLoading: boolean; stopped: boolean }|null>(null);
-@@ -55,8 +56,11 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
+@@ -55,8 +57,11 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
        }
        return;
      }
@@ -1893,31 +2363,122 @@ index 2d500b9..844b5fe 100644
    };
    const play=()=>{
      const v=ref.current;
-@@ -119,7 +123,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
+@@ -88,6 +93,8 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
+     const started=performance.now(); let firstFrame: number | undefined;
+     const p=latest.current;
+     let ended=false, previousTime=v.currentTime;
++    let detachPolicy=()=>{};
++    latest.current.onBuffered({ahead:0,spans:[]});
+     const finish=()=>{if(!disposed&&!ended){ended=true;latest.current.onEnded?.();}};
+     const timeUpdate=()=>{
+       const time=v.currentTime, advanced=time>previousTime+.01;
+@@ -109,7 +116,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
+       }else if(latest.current.active){
+         const shouldPlay=resume;
+         resume=false;
+-        if(shouldPlay || (hlsState.current?.stopped && v.readyState<1)){
++        if(shouldPlay || hlsState.current?.stopped){
+           resumeHlsLoad();
+         }
+         if(shouldPlay)play();
+@@ -119,31 +126,88 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
      v.addEventListener("loadedmetadata",metadata);v.addEventListener("error",fail);v.addEventListener("playing",playing);v.addEventListener("pause",paused);v.addEventListener("ended",finish);v.addEventListener("timeupdate",timeUpdate);v.addEventListener("seeked",seeked);document.addEventListener("visibilitychange",visibility);
      if(p.media.format==="hls"&&hlsPlaybackPath(v)==="mse"){
        const shouldLoad=p.active&&!document.hidden;
 -      const engine=new Hls({enableWorker:true,workerPath,autoStartLoad:shouldLoad,startPosition:Math.max(0,p.position),backBufferLength:30,interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false});
 +      const engine=new Hls({enableWorker:true,workerPath,autoStartLoad:shouldLoad,startPosition:Math.max(0,p.position),backBufferLength:25,maxBufferLength:90,maxMaxBufferLength:150,maxBufferSize:96*1024*1024,interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false});
        hls.current=engine;
++      // Leave live streams on their own latency policy. Never undo a browser quota reduction.
++      let vod=false, bps=0, fast=0, ceiling=Infinity, applied=0;
++      const tune=()=>{
++        if(!vod || disposed)return;
++        const cfg=engine.config;
++        if(applied && cfg.maxMaxBufferLength<applied)ceiling=Math.min(ceiling,cfg.maxMaxBufferLength);
++        const goal=limits(bps,v.playbackRate,fast>=3 || v.paused);
++        applied=Math.min(ceiling,goal.maxMaxBufferLength);
++        if(Number.isFinite(ceiling))goal.backBufferLength=Math.min(15,goal.backBufferLength);
++        Object.assign(cfg,goal,{maxBufferLength:applied,maxMaxBufferLength:applied});
++      };
++      engine.on(Hls.Events.LEVEL_LOADED,(_,data)=>{
++        vod=!data.details.live;
++        if(vod){
++          bps=engine.levels[data.level]?.bitrate||bps;
++          tune();
++        }
++      });
++      engine.on(Hls.Events.FRAG_BUFFERED,(_,data)=>{
++        if(!vod || data.frag.type!=='main' || typeof data.frag.sn!=='number')return;
++        const {duration,stats}=data.frag;
++        if(duration>0 && stats.loaded>0){
++          const sample=stats.loaded*8/duration;
++          bps=bps?Math.max(sample,bps*.8+sample*.2):sample;
++          const elapsed=stats.loading.end-stats.loading.start;
++          fast=elapsed>0 && elapsed*v.playbackRate<duration*500?fast+1:0;
++          tune();
++        }
++        if(!disposed)buffered(v);
++      });
++      const pressure=()=>{
++        fast=0;
++        tune();
++      };
++      v.addEventListener('ratechange',tune);
++      v.addEventListener('pause',tune);
++      v.addEventListener('playing',tune);
++      v.addEventListener('waiting',pressure);
++      v.addEventListener('seeking',pressure);
++      detachPolicy=()=>{
++        v.removeEventListener('ratechange',tune);
++        v.removeEventListener('pause',tune);
++        v.removeEventListener('playing',tune);
++        v.removeEventListener('waiting',pressure);
++        v.removeEventListener('seeking',pressure);
++      };
        hlsState.current={url:p.media.url,manifestParsed:false,manifestLoading:shouldLoad,stopped:!shouldLoad};
        engine.attachMedia(v);
-@@ -135,12 +139,13 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
+       if(shouldLoad)engine.loadSource(p.media.url);
+       engine.on(Hls.Events.MANIFEST_PARSED,()=>{if(hlsState.current){hlsState.current.manifestParsed=true;hlsState.current.manifestLoading=false;}});
+-      engine.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal){if(hlsState.current){hlsState.current.stopped=true;hlsState.current.manifestLoading=false;}fail();}});
++      engine.on(Hls.Events.ERROR,(_,data)=>{
++        if(vod && data.details===Hls.ErrorDetails.BUFFER_FULL_ERROR){
++          ceiling=Math.max(1,Math.floor(Math.min(ceiling,engine.config.maxMaxBufferLength)*.65));
++          tune();
++        }
++        if(data.fatal){if(hlsState.current){hlsState.current.stopped=true;hlsState.current.manifestLoading=false;}fail();}
++      });
+     }else v.src=p.media.url;
+     playbackTiming(p.media.sessionId,'media-load');
+     if(v.requestVideoFrameCallback)firstFrame=v.requestVideoFrameCallback(()=>{if(!disposed){playbackTiming(p.media.sessionId,'first-frame',started);if(p.media.requestedAt!==undefined)playbackTiming(p.media.sessionId,'intent-to-first-frame',p.media.requestedAt);}});
+     const expiry=p.media.playback.expiresAt;
+     const timer=expiry?window.setTimeout(fail,Math.max(1000,Math.min(2_147_483_647,expiry-Date.now()-5000))):undefined;
+-    return()=>{disposed=true;playAttempt.current++;if(firstFrame!==undefined)v.cancelVideoFrameCallback(firstFrame);clearTimeout(timer);activity(false);document.removeEventListener("visibilitychange",visibility);v.removeEventListener("loadedmetadata",metadata);v.removeEventListener("error",fail);v.removeEventListener("playing",playing);v.removeEventListener("pause",paused);v.removeEventListener("ended",finish);v.removeEventListener("timeupdate",timeUpdate);v.removeEventListener("seeked",seeked);hls.current?.destroy();hls.current=null;hlsState.current=null;v.pause();v.removeAttribute("src");v.load();};
++    return()=>{disposed=true;detachPolicy();playAttempt.current++;if(firstFrame!==undefined)v.cancelVideoFrameCallback(firstFrame);clearTimeout(timer);activity(false);document.removeEventListener("visibilitychange",visibility);v.removeEventListener("loadedmetadata",metadata);v.removeEventListener("error",fail);v.removeEventListener("playing",playing);v.removeEventListener("pause",paused);v.removeEventListener("ended",finish);v.removeEventListener("timeupdate",timeUpdate);v.removeEventListener("seeked",seeked);hls.current?.destroy();hls.current=null;hlsState.current=null;v.pause();v.removeAttribute("src");v.load();};
    },[props.media.sessionId,props.media.version]);
    useEffect(()=>{const v=ref.current;if(v){v.muted=props.muted;v.volume=props.volume;v.playbackRate=props.rate;}},[props.muted,props.volume,props.rate]);
    useEffect(()=>{if(!props.active||document.hidden){ref.current?.pause();stopHlsLoad();}else if(hls.current&&hlsState.current&&(hlsState.current.stopped||(!hlsState.current.manifestParsed&&!hlsState.current.manifestLoading))){resumeHlsLoad();}},[props.active,props.media.sessionId,props.media.version]);
+-  const dimensions=()=>{const v=ref.current!;if(Number.isFinite(v.duration))latest.current.onDuration(v.duration);if(v.videoWidth)latest.current.onSize(v.videoWidth,v.videoHeight);};
+-  const buffered=(v:HTMLVideoElement)=>{props.onBuffered(v.duration&&v.buffered.length?v.buffered.end(v.buffered.length-1)/v.duration:0);let ahead=0;for(let i=0;i<v.buffered.length;i++)if(v.buffered.start(i)<=v.currentTime+.1&&v.buffered.end(i)>v.currentTime)ahead=v.buffered.end(i)-v.currentTime;props.onBuffer?.(ahead);};
 +  const frame=useViewport(ref,props.active,props.media.sessionId);
-   const dimensions=()=>{const v=ref.current!;if(Number.isFinite(v.duration))latest.current.onDuration(v.duration);if(v.videoWidth)latest.current.onSize(v.videoWidth,v.videoHeight);};
-   const buffered=(v:HTMLVideoElement)=>{props.onBuffered(v.duration&&v.buffered.length?v.buffered.end(v.buffered.length-1)/v.duration:0);let ahead=0;for(let i=0;i<v.buffered.length;i++)if(v.buffered.start(i)<=v.currentTime+.1&&v.buffered.end(i)>v.currentTime)ahead=v.buffered.end(i)-v.currentTime;props.onBuffer?.(ahead);};
++  const dimensions=()=>{const v=ref.current!;buffered(v);if(Number.isFinite(v.duration))latest.current.onDuration(v.duration);if(v.videoWidth)latest.current.onSize(v.videoWidth,v.videoHeight);};
++  const buffered=(v:HTMLVideoElement)=>{
++    const info=snapshot(v.buffered,v.currentTime,v.duration);
++    latest.current.onBuffered(info);
++    latest.current.onBuffer?.(info.ahead);
++  };
    return <div className="absolute inset-0 overflow-hidden" onClick={props.onClick}>
      <video ref={ref} playsInline preload="auto" autoPlay={props.autoPlay && props.active} crossOrigin="anonymous" poster={props.poster} className="w-full h-full"
 -      style={{objectFit:props.fit,transform:`translate(${props.panX}px, ${props.panY}px) scale(${props.scale})`,transition:props.isGesturing?"none":"transform .18s ease"}}
 -      onLoadedMetadata={dimensions} onLoadedData={dimensions} onTimeUpdate={e=>{props.onTime(e.currentTarget.currentTime);buffered(e.currentTarget);}}
+-      onProgress={e=>buffered(e.currentTarget)}
 +      style={{...frame.box,objectFit:frame.fit||props.fit,transform:`${frame.transform} translate(${props.panX}px, ${props.panY}px) scale(${props.scale})`,transition:props.isGesturing?"none":"transform .18s ease"}}
 +      onDurationChange={dimensions} onLoadedMetadata={dimensions} onLoadedData={dimensions} onTimeUpdate={e=>{props.onTime(e.currentTarget.currentTime);buffered(e.currentTarget);}}
-       onProgress={e=>buffered(e.currentTarget)}
++      onProgress={e=>buffered(e.currentTarget)} onCanPlay={e=>buffered(e.currentTarget)} onSuspend={e=>buffered(e.currentTarget)}
        onPlay={()=>{if(!ref.current?.paused){wantsPlay.current=true;props.onWaiting();}}}
-       onWaiting={()=>{if(!ref.current?.paused)props.onWaiting();}} onSeeking={()=>{if(!ref.current?.paused)props.onWaiting();}} onSeeked={()=>{const v=ref.current;if(v&&!v.paused&&v.readyState>=3)props.onPlaying();}}>
+-      onWaiting={()=>{if(!ref.current?.paused)props.onWaiting();}} onSeeking={()=>{if(!ref.current?.paused)props.onWaiting();}} onSeeked={()=>{const v=ref.current;if(v&&!v.paused&&v.readyState>=3)props.onPlaying();}}>
++      onWaiting={()=>{if(!ref.current?.paused)props.onWaiting();}} onSeeking={e=>{buffered(e.currentTarget);if(!ref.current?.paused)props.onWaiting();}} onSeeked={()=>{const v=ref.current;if(v)buffered(v);if(v&&!v.paused&&v.readyState>=3)props.onPlaying();}}>
+       {props.media.playback.subtitles?.filter(t=>t.format==="vtt").map((t,i)=><track key={t.url} kind="subtitles" src={t.url} label={t.label||t.language||`字幕 ${i+1}`} srcLang={t.language} default={t.default}/>)}
+     </video>
+   </div>;
 diff --git a/src/main.tsx b/src/main.tsx
 index c2ff36e..9bed3a1 100644
 --- a/src/main.tsx
@@ -3588,12 +4149,13 @@ index 0000000..f6778fc
 +}
 diff --git a/src/plus/Dock.tsx b/src/plus/Dock.tsx
 new file mode 100644
-index 0000000..20d6012
+index 0000000..46b9c55
 --- /dev/null
 +++ b/src/plus/Dock.tsx
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
 +import {useLayoutEffect,useRef,useState,type PointerEvent} from 'react'
 +import {useStore} from '../store'
++import {SEEK_STEP_SECONDS} from './seekKey'
 +
 +type Box={x:number,y:number,w:number}
 +const clamp=(v:number,max:number)=>Math.max(0,Math.min(v,max))
@@ -3654,7 +4216,7 @@ index 0000000..20d6012
 +  <div className="pm-grip" title="左右拖动调整大小" onPointerDown={e=>start(e,true)} onPointerMove={move}>◤</div>
 +  <div className="pm-tools">
 +   <button onClick={()=>cmd('toggle')}>{paused?'播放':'暂停'}</button>
-+   <button onClick={()=>cmd('forward')}>+3 秒</button>
++   <button onClick={()=>cmd('forward')}>+{SEEK_STEP_SECONDS} 秒</button>
 +   <button onClick={app.expand}>还原</button>
 +   <button aria-label="关闭小窗" onClick={()=>app.setDock(undefined)}>×</button>
 +  </div>
@@ -3844,16 +4406,16 @@ index 0000000..a799573
 +}
 diff --git a/src/plus/Manager.tsx b/src/plus/Manager.tsx
 new file mode 100644
-index 0000000..39c5139
+index 0000000..69219ff
 --- /dev/null
 +++ b/src/plus/Manager.tsx
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,93 @@
 +import {version as baseline} from '../../package.json'
 +import {useEffect,useState} from 'react'
 +import {invoke} from '@tauri-apps/api/core'
 +import {number,hostVersion,parse,install,rollback,remove,type Mod} from './mods'
 +import {defaults} from './runtime'
-+import {updateMods,usePlus} from './state'
++import {toggleTimelinePreview,updateMods,usePlus} from './state'
 +import './manager.css'
 +
 +const describe=(m:Mod)=>({
@@ -3865,7 +4427,7 @@ index 0000000..39c5139
 +})[m.kind]
 +const message=(e:unknown)=>e instanceof Error?e.message:'读取失败'
 +export function Manager(){
-+ const {registry,safe,errors,options}=usePlus()
++ const {registry,safe,errors,options,timelinePreview}=usePlus()
 + const [pending,preview]=useState<Mod>(),[error,report]=useState(''),[drop,confirm]=useState<string>(),[found,discover]=useState<Mod[]>([])
 + const all=Object.values(registry)
 + const [versions,status]=useState<string[]>([])
@@ -3915,7 +4477,7 @@ index 0000000..39c5139
 +  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 + }
 + return <section className="pm" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void pick(e.dataTransfer.files[0])}}>
-+ <div className="pm-summary"><span>已安装 {all.length}　·　启用 {safe?0:all.filter(r=>r.enabled&&options[r.mod.kind as keyof typeof options]!==false).length}</span>
++ <div className="pm-summary"><span>已安装 {all.length+1}　·　启用 {safe?0:Number(timelinePreview)+all.filter(r=>r.enabled&&options[r.mod.kind as keyof typeof options]!==false).length}</span>
 + <button aria-pressed={safe} onClick={()=>updateMods(registry,!safe)}>{safe?'退出安全模式':'安全模式'}</button></div>
 + <div className="pm-version"><div><b>Plus {hostVersion}</b>　·　API 1 / 2<br/>基线 {baseline}　·　{!versions.length?'未识别原版':versions.every(v=>v===baseline)?'原版版本一致':'检测到其他版本 '+versions.join('、')+'，保持当前宿主'}</div><button onClick={()=>rescan(n=>n+1)}>检查本地更新</button></div>
 + <label className="pm-install">＋ 安装本地模组<input hidden type="file" accept=".hgmod" onChange={e=>{void pick(e.target.files?.[0]);e.target.value=''}}/></label>
@@ -3927,6 +4489,11 @@ index 0000000..39c5139
 + {pending&&<article className="pm-preview"><b>{pending.name}　{pending.version}</b><p>{pending.id} · API {pending.api}</p><p>{describe(pending)} · {pending.permissions[0]}</p>
 + {pending.api===2&&<p>宿主 ≥ {pending.minHost} · 依赖 {Object.entries(pending.requires??{}).map(([id,v])=>id+' ≥ '+v).join('、')||'无'} · 冲突 {pending.conflicts?.join('、')||'无'}</p>}
 + <button onClick={()=>attempt(()=>{if(updateMods(install(registry,pending)))preview(undefined)})}>{registry[pending.id]?'确认更新':'确认安装'}</button> <button onClick={()=>preview(undefined)}>取消</button></article>}
++ <article>
++ <div className="pm-row"><b>进度条预览</b><small>内置</small>
++ <button disabled={safe} aria-pressed={timelinePreview&&!safe} onClick={toggleTimelinePreview}>{timelinePreview&&!safe?'已启用':'已停用'}</button></div>
++ <p>鼠标停在进度条上时显示该位置的画面。缓冲不足或无法取帧时仅显示时间。</p>
++ </article>
 + {all.map(({mod:m,enabled,previous})=><article key={m.id}>
 + <div className="pm-row"><b>{m.name}</b><small>v{m.version}</small><button disabled={safe} onClick={()=>updateMods({...registry,[m.id]:{...registry[m.id],enabled:!enabled}})} aria-pressed={enabled&&!safe}>{enabled&&!safe?'已启用':'已停用'}</button></div>
 + <p>{describe(m)}</p>
@@ -4333,6 +4900,134 @@ index 0000000..24d4abe
 +  {pending?'加载中':'↻ 重试'}
 + </span>
 +}
+diff --git a/src/plus/Preview.tsx b/src/plus/Preview.tsx
+new file mode 100644
+index 0000000..6342adf
+--- /dev/null
++++ b/src/plus/Preview.tsx
+@@ -0,0 +1,122 @@
++import {useEffect,useRef} from 'react'
++import {fmtTime} from '../format'
++import {usePlus} from './state'
++import {frameAt,type PreviewMedia} from './previewFrames'
++import './preview.css'
++
++type Frame = Awaited<ReturnType<typeof frameAt>>
++type Props = {media:PreviewMedia; duration:number; ready:boolean; visible:boolean}
++
++export function TimelinePreview({media,duration,ready,visible}:Props) {
++  const {timelinePreview,safe} = usePlus()
++  const enabled = timelinePreview && !safe
++  const box = useRef<HTMLSpanElement>(null)
++  const pointer = useRef<number | null>(null)
++  const cooldown = useRef({failures:0,until:0})
++  const cache = useRef(new Map<number,Frame>())
++  const {url,format} = media
++  useEffect(()=>{
++    cooldown.current={failures:0,until:0}
++    const frames = cache.current
++    return ()=>{frames.clear();pointer.current=null}
++  },[url,format,enabled])
++
++  useEffect(()=>{
++    const el = box.current, bar = el?.parentElement
++    if (!el || !bar || !enabled || !visible || !Number.isFinite(duration) || duration<=0) {
++      pointer.current=null
++      return
++    }
++    const canvas = el.querySelector('canvas')!, label = el.querySelector('time')!
++    const frames = cache.current
++    const retry=cooldown.current
++    let pending:AbortController|undefined, timer=0, target=-1
++    const cancel = ()=>{
++      clearTimeout(timer)
++      pending?.abort()
++      pending=undefined
++    }
++    const hide = ()=>{
++      pointer.current=null
++      cancel()
++      target=-1
++      el.hidden=true
++      canvas.hidden=true
++    }
++    const draw = (frame:Frame)=>{
++      canvas.width=frame.width
++      canvas.height=frame.height
++      canvas.getContext('2d')!.drawImage(frame,0,0)
++      canvas.hidden=false
++    }
++    const load = async (key:number,seconds:number)=>{
++      const job = new AbortController()
++      pending=job
++      const timeout = window.setTimeout(()=>job.abort(),4500)
++      try {
++        const frame = await frameAt({url,format},seconds,job.signal)
++        if (job.signal.aborted || pending!==job) return
++        if (frames.size>=32) frames.delete(frames.keys().next().value!)
++        frames.set(key,frame)
++        draw(frame)
++        retry.failures=0
++      } catch {
++        if (pending===job && ++retry.failures>=3) {
++          retry.until=Date.now()+30000
++          retry.failures=0
++        }
++      } finally {
++        clearTimeout(timeout)
++        if (pending===job) pending=undefined
++      }
++    }
++    const position = (clientX:number)=>{
++      pointer.current=clientX
++      const rect=bar.getBoundingClientRect()
++      if (!rect.width) return
++      const x=Math.max(0,Math.min(rect.width,clientX-rect.left))
++      const seconds=x/rect.width*duration
++      el.hidden=false
++      el.style.left=x+'px'
++      el.style.setProperty('--x',x+'px')
++      el.style.setProperty('--bar',rect.width+'px')
++      label.textContent=fmtTime(Math.floor(seconds)).padStart(5,'0')
++      const key=Math.floor(seconds)
++      if (key===target) return
++      target=key
++      cancel()
++      canvas.hidden=true
++      const hit=frames.get(key)
++      if (hit) {
++        frames.delete(key)
++        frames.set(key,hit)
++        draw(hit)
++      } else if (ready && Date.now()>=retry.until) {
++        timer=window.setTimeout(()=>void load(key,Math.min(seconds,Math.max(0,duration-.05))),250)
++      }
++    }
++    const move = (event:PointerEvent)=>{
++      if (event.pointerType==='mouse' && !document.hidden) position(event.clientX)
++    }
++    if (pointer.current!==null && !document.hidden) position(pointer.current)
++    bar.addEventListener('pointermove',move)
++    bar.addEventListener('pointerdown',move)
++    bar.addEventListener('pointerleave',hide)
++    bar.addEventListener('pointercancel',hide)
++    window.addEventListener('blur',hide)
++    document.addEventListener('visibilitychange',hide)
++    return ()=>{
++      const last=pointer.current
++      hide()
++      pointer.current=last
++      bar.removeEventListener('pointermove',move)
++      bar.removeEventListener('pointerdown',move)
++      bar.removeEventListener('pointerleave',hide)
++      bar.removeEventListener('pointercancel',hide)
++      window.removeEventListener('blur',hide)
++      document.removeEventListener('visibilitychange',hide)
++    }
++  },[enabled,url,format,duration,ready,visible])
++  if (!enabled) return null
++  return <span ref={box} hidden className="hg-scrub" aria-hidden="true"><canvas hidden/><time/></span>
++}
 diff --git a/src/plus/Reading.tsx b/src/plus/Reading.tsx
 new file mode 100644
 index 0000000..9b35c7a
@@ -4679,15 +5374,17 @@ index 0000000..3dfcf85
 +}
 diff --git a/src/plus/Transfer.tsx b/src/plus/Transfer.tsx
 new file mode 100644
-index 0000000..376e7ea
+index 0000000..83013ce
 --- /dev/null
 +++ b/src/plus/Transfer.tsx
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,40 @@
++import {fmtTime} from '../format'
 +import {enqueue} from './downloads'
 +import {useEffect,useState} from 'react'
 +import {pluginCommand,type PreparedMedia} from '../plugins/client'
 +
-+export function Transfer({media,hint,title,quality}:{title:string,quality?:string,media:PreparedMedia,hint:(s:string)=>void}){
++export function Transfer({media,hint,title,quality,ahead=0}:{ahead?:number,title:string,quality?:string,media:PreparedMedia,hint:(s:string)=>void}){
++ const [received,total]=useState('')
 + const [speed,S]=useState('— KB/s'),[saving,D]=useState(false)
 +
 + useEffect(()=>{
@@ -4697,6 +5394,7 @@ index 0000000..376e7ea
 +   if(closed)return
 +   const now=performance.now()
 +   if(typeof bytes==='number'){
++    total(bytes>=1048576?(bytes/1048576).toFixed(1)+' MiB':Math.floor(bytes/1024)+' KiB')
 +    if(previous!==undefined){
 +     const kb=Math.max(0,bytes-previous)*1000/(now-stamp)/1024
 +     S(kb>=1024?(kb/1024).toFixed(2)+' MB/s':Math.round(kb)+' KB/s')
@@ -4714,7 +5412,10 @@ index 0000000..376e7ea
 +  catch(e){hint(String(e))}
 +  finally{D(false)}
 + }
-+ return <><span className="pq-speed" title="当前播放会话接收速率，含预取和下载">{speed}</span>
++ return <><span className="pq-traffic" title={'当前播放位置起连续缓冲的媒体时长，倍速播放时实际可看时间会缩短。'+(received?'会话已收 '+received+'，含预取和下载。':'')}>
++ <span className="pq-speed">{speed}</span>
++ <span className="pq-buffer">已缓冲 {fmtTime(ahead).padStart(5,'0')}</span>
++ {received&&<span className="pq-bytes">已收 {received}</span>}</span>
 + <button className="plus-original" onClick={download} disabled={saving} title="下载当前清晰度 · 任务可在下载管理查看">{saving?'选择目录':'下载'}</button></>
 +}
 diff --git a/src/plus/VideoTabs.tsx b/src/plus/VideoTabs.tsx
@@ -4883,6 +5584,44 @@ index 0000000..27e9b6d
 + return (last.login?'需登录':attempts.some(v=>v.ok!==last.ok)?'部分异常':last.ok?'最近请求正常':'最近请求失败')+' · '+new Date(last.time).toLocaleTimeString()
 +}
 +export function resetActivity(){events.clear()}
+diff --git a/src/plus/buffer.ts b/src/plus/buffer.ts
+new file mode 100644
+index 0000000..1b86a5d
+--- /dev/null
++++ b/src/plus/buffer.ts
+@@ -0,0 +1,32 @@
++export type BufferInfo = {ahead:number; spans:[number,number][]}
++
++// Only the range under the playhead is immediately usable. A seek can leave islands.
++export function snapshot(ranges:TimeRanges, at:number, duration:number):BufferInfo {
++  const timed=Number.isFinite(duration) && duration>0
++  const spans:BufferInfo['spans']=[]
++  let ahead=0
++  for(let i=0;i<ranges.length;i++){
++    const start=Math.max(0,ranges.start(i))
++    const end=timed?Math.min(duration,ranges.end(i)):ranges.end(i)
++    if(!(end>start))continue
++    if(start<=at && end>at)ahead=end-at
++    if(timed)spans.push([start/duration*100,end/duration*100])
++  }
++  return {ahead,spans}
++}
++
++export function hasReserve(ahead:number,remaining:number,rate:number) {
++  const need=Math.max(1,rate||1)*18
++  return ahead>0 && (ahead>=need || (remaining>0 && ahead>=remaining-.1))
++}
++
++// hls.js maxBufferSize is a byte target, not a hard limit. Also constrain
++// maxMaxBufferLength by observed bitrate so that long high-bitrate VODs scale down.
++export function limits(bps:number, rate:number, spare:boolean){
++  const maxBufferSize=256*1024*1024
++  const capacity=Math.max(1,Math.floor(maxBufferSize*8/(bps>0?bps:4e6)))
++  const backBufferLength=Math.min(90,Math.floor(capacity*.25))
++  const goal=spare?600:Math.round(300*Math.min(2,Math.max(1,rate||1)))
++  const maxMaxBufferLength=Math.min(goal,capacity-backBufferLength)
++  return {maxBufferSize,backBufferLength,maxBufferLength:maxMaxBufferLength,maxMaxBufferLength}
++}
 diff --git a/src/plus/core.ts b/src/plus/core.ts
 new file mode 100644
 index 0000000..eccf7cf
@@ -5390,11 +6129,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..db5ba08
+index 0000000..11924f3
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.5.11'
++export const hostVersion='0.6.1'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -5507,10 +6246,10 @@ index 0000000..db5ba08
 +export function renderRule(m:Mod,seconds?:number){return m.kind==='badge'&&seconds&&seconds>=m.value?m.name:''}
 diff --git a/src/plus/plus.css b/src/plus/plus.css
 new file mode 100644
-index 0000000..e2dfd15
+index 0000000..d7e96da
 --- /dev/null
 +++ b/src/plus/plus.css
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,160 @@
 +.p-landing{height:100%;display:grid;place-items:center;color:inherit}
 +.p-center{display:grid;justify-items:center;margin-top:-5vh;gap:14px}
 +.p-center svg{opacity:.36}
@@ -5601,7 +6340,13 @@ index 0000000..e2dfd15
 +.pq-ms{position:absolute;right:10px;bottom:3px;font-size:11px;font-variant-numeric:tabular-nums;color:#8dddfb}
 +.pq-speed{white-space:nowrap;font-size:12px;color:#bfeaff;font-variant-numeric:tabular-nums}
 +.pq-boost{position:absolute;top:20%;left:50%;transform:translateX(-50%);color:white;background:#111c;padding:6px 14px;border-radius:16px;pointer-events:none;z-index:12}
-+.desktop-seek .desktop-seek-buffer{background:rgba(205,234,255,.53)}
++.desktop-seek .desktop-seek-buffer{background:rgba(218,239,255,.65)}
++.desktop-seek .desktop-seek-played{background:#50c4ff}
++.pq-traffic{display:flex;flex:none;gap:10px;align-items:center;font:500 12px/1.4 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap;color:#edf5ff}
++.pq-bytes{color:#b9c3cf}
++@media(max-width:1150px){.pq-bytes{display:none}}
++@media(max-width:880px){.pq-traffic{flex-direction:column;gap:0;align-items:flex-end}}
++@media(max-width:600px){.pq-traffic{font-size:10px}}
 +
 +.pv-tabs button:focus:not(:focus-visible){outline:none}
 +.pv-tabs button:focus-visible{outline:2px solid #57cafa;outline-offset:-3px}
@@ -5665,6 +6410,97 @@ index 0000000..e2dfd15
 +.p-item .pq-poster{position:relative;width:56px;height:76px}
 +.p-retry-cover,.hpp-poster>.p-retry-cover{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:5;display:grid;place-items:center;min-height:28px;padding:3px 6px;background:#18222e;color:#c0e9ff;border:1px solid #63889c;border-radius:7px;font-size:12px;letter-spacing:0;white-space:nowrap;opacity:1;cursor:pointer}
 +.p-retry-cover:hover,.p-retry-cover:focus-visible{color:white;outline:1px solid #4ebbf4}
+diff --git a/src/plus/preview.css b/src/plus/preview.css
+new file mode 100644
+index 0000000..91d9e84
+--- /dev/null
++++ b/src/plus/preview.css
+@@ -0,0 +1,10 @@
++.hg-scrub {
++  position:absolute; bottom:calc(100% + 8px); z-index:3;
++  transform:translateX(clamp(calc(0px - var(--x)), -50%, calc(var(--bar) - var(--x) - 100%))); pointer-events:none;
++  min-width:min(64px,50%); box-sizing:border-box; max-width:100%; width:max-content;
++  background:#14181df5; color:#f9fbff; border-radius:9px; padding:2px;
++  box-shadow:0 0 0 1px #ffffff36,0 6px 20px #0006;
++  text-align:center; font:600 12px/22px system-ui; font-variant-numeric:tabular-nums;
++}
++.hg-scrub canvas:not([hidden]) {display:block;max-width:100%;max-height:24vh;border-radius:7px;margin:auto;object-fit:contain}
++.hg-scrub[hidden],.hg-scrub canvas[hidden] {display:none}
+diff --git a/src/plus/previewFrames.ts b/src/plus/previewFrames.ts
+new file mode 100644
+index 0000000..d32af7a
+--- /dev/null
++++ b/src/plus/previewFrames.ts
+@@ -0,0 +1,69 @@
++import type {PreparedMedia} from '../plugins/client'
++
++export type PreviewMedia = Pick<PreparedMedia,'url'|'format'>
++
++// Only the current native proxy session may serve frames, including nested HLS resources.
++function sessionFetch(root:URL, signal:AbortSignal) {
++  const session = /^\/hpp\/([a-z0-9-]+)\/\d+$/.exec(root.pathname)?.[1]
++  if (!session || root.hostname !== '127.0.0.1' || !root.port || root.protocol !== 'http:') throw Error('session')
++  let remaining = 6*1024*1024, requests = 12
++  const bounded:typeof fetch = async (path, init) => {
++    const url = new URL(path instanceof Request ? path.url : path)
++    if (signal.aborted || --requests < 0 || remaining <= 0 || url.origin !== root.origin ||
++        url.username || url.password || url.pathname.split('/')[2] !== session ||
++        !/^\/hpp\/[a-z0-9-]+\/\d+$/.test(url.pathname) || url.search !== root.search) throw Error('resource')
++    // The native proxy consumes this flag locally. Preview reads must not advance playback.
++    url.searchParams.set('preview','1')
++    const res = await fetch(url,{...init,signal,credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'})
++    const stream = res.body?.getReader()
++    if (!stream) throw Error('empty')
++    try {
++      if (!res.ok || Number(res.headers.get('content-length')) > remaining ||
++          (new Headers(init?.headers).get('range')?.match(/^bytes=\d+-\d+$/) && res.status !== 206)) throw Error('range')
++      const parts:Uint8Array<ArrayBuffer>[] = []
++      for (;;) {
++        const {done,value} = await stream.read()
++        if (done) break
++        if ((remaining -= value.byteLength) < 0) throw Error('budget')
++        parts.push(value)
++      }
++      return new Response(new Blob(parts),{status:res.status,headers:res.headers})
++    } finally { void stream.cancel().catch(()=>{}) }
++  }
++  return bounded
++}
++
++export async function frameAt({url,format}:PreviewMedia, seconds:number, signal:AbortSignal) {
++  const read = sessionFetch(new URL(url),signal)
++  const {Input,MP4,MPEG_TS,HLS,CustomSource,UrlSource,CanvasSink} = await import('mediabunny')
++  if (signal.aborted) throw Error('cancelled')
++  async function range(start:number,end:number) {
++    const res = await read(url,{headers:{Range:'bytes='+start+'-'+(end-1)}})
++    const bounds = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range')??'')
++    if (!bounds || +bounds[1]!==start || +bounds[2]!==end-1 || !Number.isSafeInteger(+bounds[3])) throw Error('invalid range')
++    const bytes = new Uint8Array(await res.arrayBuffer())
++    if (bytes.length!==end-start) throw Error('short range')
++    return {bytes,size:+bounds[3]}
++  }
++  const source = format==='hls'
++    ? new UrlSource(url,{fetchFn:read,parallelism:1,maxCacheSize:2e6,getRetryDelay:()=>null})
++    : new CustomSource({maxCacheSize:2e6,prefetchProfile:'fileSystem',
++        getSize:async()=> (await range(0,1)).size,read:async(a,b)=>(await range(a,b)).bytes})
++  const input = new Input({formats:[MP4,HLS,MPEG_TS],source})
++  const dispose = ()=>input.dispose()
++  signal.addEventListener('abort',dispose,{once:true})
++  try {
++    const track = await input.getPrimaryVideoTrack()
++    if (!track || signal.aborted) throw Error('track')
++    const ratio = (await track.getDisplayWidth()) / (await track.getDisplayHeight())
++    const width = Math.max(1,Math.round(Math.min(240,150*ratio)))
++    const height = Math.max(1,Math.round(Math.min(150,240/ratio)))
++    const sink = new CanvasSink(track,{width,height,fit:'contain'})
++    const sample = await sink.getCanvas(seconds)
++    if (!sample || signal.aborted) throw Error('frame')
++    return sample.canvas
++  } finally {
++    signal.removeEventListener('abort',dispose)
++    dispose()
++  }
++}
 diff --git a/src/plus/runtime.ts b/src/plus/runtime.ts
 new file mode 100644
 index 0000000..ed044aa
@@ -5705,10 +6541,12 @@ index 0000000..ed044aa
 +}
 diff --git a/src/plus/seekKey.ts b/src/plus/seekKey.ts
 new file mode 100644
-index 0000000..897a5d2
+index 0000000..62c88fb
 --- /dev/null
 +++ b/src/plus/seekKey.ts
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,15 @@
++export const SEEK_STEP_SECONDS = 5
++
 +// Keep the native range/input behaviour outside this player's timeline.
 +export function seekKey(e:KeyboardEvent, root:Element|null, video:HTMLVideoElement|null|undefined, seek:(time:number)=>void){
 +  if(!video || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false
@@ -5719,7 +6557,7 @@ index 0000000..897a5d2
 +    (!root?.contains(el) || !el.closest('.desktop-seek > input[type="range"],.desktop-controls button.player-control'))) return false
 +  if(!Number.isFinite(video.currentTime)) return false
 +  e.preventDefault()
-+  seek(video.currentTime + (e.key==='ArrowRight'?3:-5))
++  seek(video.currentTime + (e.key==='ArrowRight'?SEEK_STEP_SECONDS:-SEEK_STEP_SECONDS))
 +  return true
 +}
 diff --git a/src/plus/speed.ts b/src/plus/speed.ts
@@ -5914,10 +6752,10 @@ index 0000000..8010b3e
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
 new file mode 100644
-index 0000000..1951e21
+index 0000000..d5d2f31
 --- /dev/null
 +++ b/src/plus/state.ts
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,144 @@
 +import {optionsFor,parameter,registryKey,startup} from './runtime'
 +import {checked,isolate,type Registry} from './mods'
 +import {resetActivity} from './activity'
@@ -5939,8 +6777,8 @@ index 0000000..1951e21
 +const normal:Zone='normal'
 +const boot=startup()
 +const flags={zones:boot.zones}
-+let state:{registry:Registry,safe:boolean,errors:string[],zone:Zone,options:Options,groups:Record<string,Zone>,data:Data,panel:string,msg:string,active?:Entry,playRequest?:{entry:Entry},seen:string[],fail:number,pick:string,epoch:number}={
-+ ...boot,zone:normal,options:optionsFor(boot.registry,boot.safe,flags),groups:read('plus.groups',{}),data:load(normal),panel:'',msg:'',seen:[],fail:0,pick:'',epoch:0
++let state:{timelinePreview:boolean,registry:Registry,safe:boolean,errors:string[],zone:Zone,options:Options,groups:Record<string,Zone>,data:Data,panel:string,msg:string,active?:Entry,playRequest?:{entry:Entry},seen:string[],fail:number,pick:string,epoch:number}={
++ ...boot,timelinePreview:read<boolean>('plus.timeline.preview',true)!==false,zone:normal,options:optionsFor(boot.registry,boot.safe,flags),groups:read('plus.groups',{}),data:load(normal),panel:'',msg:'',seen:[],fail:0,pick:'',epoch:0
 +}
 +const listeners=new Set<()=>void>()
 +function subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn)}}
@@ -5956,6 +6794,10 @@ index 0000000..1951e21
 +  return /^https?:$/.test(url.protocol)&&!url.username&&!url.password&&!url.search&&!url.hash?value:undefined
 + }catch{return undefined}
 + }));return true}catch{tell('本地写入失败，已保留上一次配置');return false}}
++export function toggleTimelinePreview(){
++ const timelinePreview=!state.timelinePreview
++ if(write('plus.timeline.preview',timelinePreview))set({timelinePreview})
++}
 +export function changeZone(zone:Zone){
 + forced=undefined;resetActivity()
 + set({zone,data:load(zone),active:undefined,playRequest:undefined,seen:[],fail:0,pick:'',panel:'',msg:'',epoch:state.epoch+1})
@@ -6120,10 +6962,10 @@ index 0000000..2638c45
 +}
 diff --git a/src/plus/tabWarm.ts b/src/plus/tabWarm.ts
 new file mode 100644
-index 0000000..b8bcfa9
+index 0000000..cf90e1f
 --- /dev/null
 +++ b/src/plus/tabWarm.ts
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,87 @@
 +import {pluginCommand,releaseMedia,type InstalledPlugin,type PreparedMedia} from '../plugins/client'
 +import type {LocalProgress} from '../plugins/HostContext'
 +import type {MediaDetail} from '../plugins/protocol'
@@ -6131,7 +6973,7 @@ index 0000000..b8bcfa9
 +import {initialPlaybackSelection,type PlaybackSelection} from '../plugins/playbackSelection'
 +
 +export type Target={key:string,mediaId:string,plugin:InstalledPlugin,episode?:string,resume?:LocalProgress}
-+type Slot={match?:string,media?:PreparedMedia,request?:string,expires:number}
++type Slot={match?:string,media?:PreparedMedia,request?:string,expires:number,onYield?:()=>void}
 +const slots=new Map<string,Slot>()
 +let running:Slot|undefined
 +function identity(env:string,id:string,media:string,list:string|undefined,episode:string,choice:PlaybackSelection){
@@ -6154,19 +6996,21 @@ index 0000000..b8bcfa9
 + for(const [key,slot] of slots)if(slot===running){
 +  slots.delete(key)
 +  cancel(slot)
++  slot.onYield?.()
 + }
 +}
-+export async function warmTab(target:Target,env:string,canStart:()=>boolean){
++export async function warmTab(target:Target,env:string,canStart:()=>boolean,onYield?:()=>void){
 + const {key,mediaId,plugin,resume}=target
 + if(running||slots.has(key)||slots.size>=3||!canStart())return
-+ const slot:Slot={expires:Date.now()+15000}
++ const slot:Slot={expires:Date.now()+15000,onYield}
 + slots.set(key,slot)
 + running=slot
 + const live=()=>slots.get(key)===slot
 + const id=plugin.meta.id
 + try{
 +  const detail=await readMetadata<MediaDetail>(plugin,'media.getDetail',{id:mediaId},false,false)
-+  if(!live()||!canStart())return
++  if(!live())return
++  if(!canStart()){yieldTab();return}
 +  const list=target.episode?detail.playlists.find(p=>p.episodes.some(e=>e.id===target.episode)):resume?detail.playlists.find(p=>resume.playlistId?p.id===resume.playlistId:p.episodes.some(e=>e.id===resume.episodeId)):detail.playlists[0]
 +  const wanted=target.episode||resume?.episodeId
 +  const episode=wanted?list?.episodes.find(e=>e.id===wanted):list?.episodes[0]
@@ -6181,11 +7025,13 @@ index 0000000..b8bcfa9
 +  if(!live()){releaseMedia(media.sessionId);return}
 +  slot.media=media
 +  slot.expires=Math.min(Date.now()+90000,(media.playback.expiresAt??Infinity)-5000)
-+  if(!canStart()||slot.expires<=Date.now())return
++  if(slot.expires<=Date.now())return
++  if(!canStart()){yieldTab();return}
 +  await pluginCommand('media.preload',{sessionId:media.sessionId,positionSec:resume?.episodeId===episode.id&&(!resume.playlistId||list.id===resume.playlistId)?resume.positionSec||0:0},{notifyAuth:false})
 + }catch{
 +  // A foreground request can retry normally, including any authentication UI.
 + }finally{
++  slot.onYield=undefined
 +  if(running===slot)running=undefined
 +  if(live()&&!slot.media)slots.delete(key)
 + }
@@ -6239,10 +7085,11 @@ index 0000000..1b7d9f2
 +}
 diff --git a/src/plus/useTabWarm.ts b/src/plus/useTabWarm.ts
 new file mode 100644
-index 0000000..384a2d9
+index 0000000..1dcd1fc
 --- /dev/null
 +++ b/src/plus/useTabWarm.ts
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,79 @@
++import {hasReserve,snapshot} from './buffer'
 +import {useEffect,useRef} from 'react'
 +import {onPluginAuthFailure,onPluginAuthSuccess,type InstalledPlugin} from '../plugins/client'
 +import type {LibraryEntry} from '../plugins/HostContext'
@@ -6255,20 +7102,17 @@ index 0000000..384a2d9
 + if(document.hidden)return false
 + for(const v of document.querySelectorAll('video')){
 +  if(v.seeking)return false
-+  if(v.ended||v.paused)continue
++  if(v.ended || (v.paused && !v.currentSrc))continue
 +  if(v.readyState<3)return false
-+  let ahead=0
-+  for(let i=0;i<v.buffered.length;i++){
-+   if(v.buffered.start(i)<=v.currentTime)ahead=Math.max(ahead,v.buffered.end(i)-v.currentTime)
-+  }
-+  if(ahead<Math.min(12,Math.max(2,v.duration-v.currentTime-.2)||12))return false
++  const {ahead}=snapshot(v.buffered,v.currentTime,v.duration)
++  if(!hasReserve(ahead,v.duration-v.currentTime,v.playbackRate))return false
 + }
 + return true
 +}
 +
 +export function useTabWarm(tabs:Tab[],active:string|undefined,blocked:boolean,recent:string[],host:Host){
 + const env=JSON.stringify(host.plugins.map(p=>[p.meta.id,p.revision,p.enabled,p.endpoint?.url]))
-+ const tried=useRef(new Set<string>())
++ const tried=useRef(new Map<string,{attempts:number,after:number}>())
 + const latest=useRef(host)
 + latest.current=host
 + const available=JSON.stringify(host.sources.map(p=>p.meta.id))
@@ -6293,27 +7137,34 @@ index 0000000..384a2d9
 +  const keys=new Set(candidates.map(t=>t.key))
 +  if(active&&tabs.some(t=>t.key===active))keys.add(active)
 +  trimTabs(keys)
-+  for(const key of tried.current)if(!keys.has(key))tried.current.delete(key)
++  for(const key of tried.current.keys())if(!keys.has(key))tried.current.delete(key)
 +  if(!tabs.length)return
 +  const ready=()=>!blocked&&latest.current.ready&&spareCapacity()
 +  const tick=()=>{
 +   trimTabs(keys)
 +   if(!ready()){yieldTab();return}
-+   const next=candidates.find(t=>!tried.current.has(t.key)&&!hasSlot(t.key))
++   const now=Date.now()
++   const next=candidates.find(t=>!hasSlot(t.key) && now>=(tried.current.get(t.key)?.after??0))
 +   if(!next)return
-+   const work=warmTab(next,env,ready)
-+   if(hasSlot(next.key))tried.current.add(next.key)
++   // Only foreground pressure permits another attempt. Auth, errors and expiry stay terminal.
++   const entry={attempts:(tried.current.get(next.key)?.attempts??0)+1,after:Infinity}
++   const work=warmTab(next,env,ready,()=>{
++    if(entry.attempts<3)entry.after=Date.now()+10000
++   })
++   if(hasSlot(next.key))tried.current.set(next.key,entry)
 +   void work.catch(()=>{})
 +  }
 +  if(blocked)yieldTab()
 +  const interrupt=()=>{if(!ready())yieldTab()}
 +  document.addEventListener('seeking',interrupt,true)
 +  document.addEventListener('waiting',interrupt,true)
++  document.addEventListener('ratechange',interrupt,true)
 +  const timer=window.setInterval(tick,650)
 +  return()=>{
 +   clearInterval(timer)
 +   document.removeEventListener('seeking',interrupt,true)
 +   document.removeEventListener('waiting',interrupt,true)
++   document.removeEventListener('ratechange',interrupt,true)
 +  }
 + },[tabs,active,blocked,recent,env,available,host.ready])
 +}
@@ -6469,6 +7320,134 @@ index a30e27d..1f701a1 100644
          latest.current.onInteraction?.("up", input, target);
          if (seekable) latest.current.onSeek(target, input);
        },
+diff --git a/tests/plus/buffer.mjs b/tests/plus/buffer.mjs
+new file mode 100644
+index 0000000..55e199a
+--- /dev/null
++++ b/tests/plus/buffer.mjs
+@@ -0,0 +1,91 @@
++import {chromium} from 'playwright-core'
++import {build} from 'esbuild'
++import assert from 'node:assert/strict'
++import {createServer} from 'node:http'
++import {readFileSync} from 'node:fs'
++import {join} from 'node:path'
++
++const dir=process.env.HG_BUFFER_FIXTURES
++const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
++ import {createRoot} from 'react-dom/client'
++ import {useState,useRef} from 'react'
++ import PlayerControls from './src/components/PlayerControls'
++ import Surface from './src/components/VideoSurface'
++ import {Transfer} from './src/plus/Transfer'
++ window.__TAURI_INTERNALS__={invoke:async()=>1048576}
++ const empty=()=>{}
++ const root=createRoot(document.querySelector('main'))
++ function Demo({id}){
++  const ref=useRef(null)
++  const media={url:location.origin+'/'+id,format:id==='clip.mp4'?'progressive':'hls',sessionId:id,version:1,playback:{}}
++  const [duration,setDuration]=useState(100)
++  const [info,set]=useState({ahead:4,spans:[[0,11],[40,85]]})
++  window.player=ref
++  window.info=info
++  return <>
++   {id&&<Surface ref={ref} media={media} position={0} active autoPlay={false} rate={1} volume={0} muted fit="contain"
++   panX={0} panY={0} scale={1} onTime={empty} onDuration={setDuration} onBuffered={set} onSize={empty}
++   onPlaying={empty} onPause={empty} onWaiting={empty} onError={()=>window.failed=true}/>}
++   <Transfer ahead={info.ahead} media={media} title="test" hint={empty}/>
++   <PlayerControls rate={1} time={7} duration={duration} volume={0} buffered={info.spans}/>
++  </>
++ }
++ window.openTest=id=>root.render(<Demo id={id}/>)
++ window.openTest('')
++`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env.PROD':'true','import.meta.env.DEV':'false'},outdir:'unused',write:false,bundle:true,
++ plugins:[{name:'worker',setup(b){
++  b.onResolve({filter:/hls\.worker\.js\?url$/},()=>({path:'worker',namespace:'worker'}))
++  b.onLoad({filter:/.*/,namespace:'worker'},()=>({contents:'export default "/worker.js"'}))
++ }}]})
++const server=createServer((req,res)=>{
++ const name=req.url.slice(1)
++ if(!name)return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<main></main><script src="/app.js"></script>')
++ if(name==='app.js')return res.writeHead(200,{'Content-Type':'text/javascript'}).end(outputFiles.find(f=>f.path.endsWith('.js')).contents)
++ if(name==='worker.js')return res.writeHead(200,{'Content-Type':'text/javascript'}).end(readFileSync('node_modules/hls.js/dist/hls.worker.js'))
++ if(!dir||!/^(clip\.mp4|index\.m3u8|seg\d+\.ts)$/.test(name))return res.writeHead(404).end()
++ const bytes=readFileSync(join(dir,name))
++ const m=/bytes=(\d+)-(\d*)/.exec(req.headers.range??'')
++ const a=m?+m[1]:0,b=m?.[2]?Math.min(+m[2]+1,bytes.length):bytes.length
++ if(m)res.setHeader('Content-Range','bytes '+a+'-'+(b-1)+'/'+bytes.length)
++ res.writeHead(m?206:200,{'Content-Type':name.endsWith('mp4')?'video/mp4':name.endsWith('ts')?'video/mp2t':'application/vnd.apple.mpegurl','Content-Length':b-a,'Accept-Ranges':'bytes'})
++ res.end(bytes.subarray(a,b))
++})
++await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
++const browser=await chromium.launch({channel:'msedge',headless:true})
++try{
++ const p=await browser.newPage(),errors=[]
++ p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
++ p.setDefaultTimeout(12000)
++ await p.goto('http://127.0.0.1:'+server.address().port)
++ assert.deepEqual(await p.locator('.desktop-seek-buffer').evaluateAll(els=>els.map(e=>[e.style.left,e.style.width])),[['0%','11%'],['40%','45%']])
++ assert.match(await p.locator('.pq-buffer').innerText(),/00:04/)
++ await p.locator('.pq-bytes').waitFor()
++ assert.match(await p.locator('.pq-bytes').innerText(),/1.0 MiB/)
++ console.log('PASS separated ranges, continuous time and session bytes')
++ if(dir){
++  const state=()=>p.evaluate(()=>[window.info.ahead,document.querySelector('video').currentTime,document.querySelector('video').paused,window.failed])
++  await p.evaluate(()=>openTest('index.m3u8'))
++  await p.waitForFunction(()=>window.info.ahead>=300 || window.failed).catch(async e=>{console.log(await state());throw e})
++  const [ahead,at,paused,failed]=await state()
++  assert.ok(ahead>=300&&at===0&&paused&&!failed)
++  await p.waitForFunction(()=>window.info.ahead>=596)
++  const loaded=(await state())[0]
++  assert.ok(loaded<=608)
++  console.log('PASS paused HLS VOD, seconds ahead',loaded)
++  await p.evaluate(()=>{player.current.rate(3);player.current.play()})
++  await p.waitForFunction(()=>document.querySelector('video').currentTime>1)
++  await p.evaluate(()=>player.current.seek(711))
++  await p.waitForFunction(()=>document.querySelector('video').currentTime>711&&window.info.ahead>4)
++  assert.ok((await state())[0]<70)
++  console.log('PASS 3x, seek outside buffer',await state())
++  await p.evaluate(()=>openTest('clip.mp4'))
++  await p.waitForFunction(()=>Math.abs(document.querySelector('video').duration-36)<.2&&window.info.ahead>1).catch(async e=>{
++   console.log(await state(),await p.evaluate(()=>{const v=document.querySelector('video');return [v.duration,v.readyState,v.buffered.length,v.buffered.length&&[v.buffered.start(0),v.buffered.end(0)],v.error?.message]}));throw e
++  })
++  await p.evaluate(()=>{player.current.seek(22);player.current.play()})
++  await p.waitForFunction(()=>document.querySelector('video').currentTime>22.5)
++  assert.ok((await state())[0]<14.3&&!await p.evaluate(()=>window.failed))
++  console.log('PASS MP4 source switch, seek and playback',await state())
++ }
++ assert.deepEqual(errors,[])
++}finally{await browser.close();server.closeAllConnections();server.close()}
+diff --git a/tests/plus/buffer.test.ts b/tests/plus/buffer.test.ts
+new file mode 100644
+index 0000000..c62b867
+--- /dev/null
++++ b/tests/plus/buffer.test.ts
+@@ -0,0 +1,25 @@
++import assert from 'node:assert/strict'
++import {snapshot, limits, hasReserve} from '../../src/plus/buffer.ts'
++function sample(time:number,duration:number,parts:number[][]) {
++ return snapshot({length:parts.length,start:i=>parts[i][0],end:i=>parts[i][1]},time,duration)
++}
++assert.deepEqual(sample(7,100,[[0,11],[40,85]]),{ahead:4,spans:[[0,11],[40,85]]})
++assert.equal(sample(17,100,[[0,11],[40,85]]).ahead,0)
++assert.equal(sample(39.98,100,[[0,11],[40,85]]).ahead,0)
++assert.equal(sample(42,100,[[0,11],[40,85]]).ahead,43)
++assert.deepEqual(sample(4,Infinity,[[0,16]]),{ahead:12,spans:[]})
++assert.deepEqual(sample(0,10,[]),{ahead:0,spans:[]})
++assert.equal(sample(9,10,[[0,12]]).ahead,1)
++assert.equal(limits(2000000,1,false).maxBufferLength,300)
++assert.equal(limits(2000000,3,false).maxMaxBufferLength,600)
++assert.equal(limits(2000000,1,true).maxMaxBufferLength,600)
++assert.equal(limits(2000000,1,false).backBufferLength,90)
++for(const bps of [4e6,9e6,25e6,50e6]){
++ const cfg=limits(bps,3,true)
++ assert.ok((cfg.maxMaxBufferLength+cfg.backBufferLength)*bps/8<=256*1024*1024)
++}
++assert.ok(!hasReserve(20,500,3))
++assert.ok(hasReserve(60,500,3))
++assert.ok(hasReserve(2,2,3))
++assert.ok(!hasReserve(0,0,1))
++console.log('PASS disjoint ranges, gap, edge, memory target, speed and main stream priority')
 diff --git a/tests/plus/category-tabs.mjs b/tests/plus/category-tabs.mjs
 new file mode 100644
 index 0000000..c6ac3a1
@@ -6604,10 +7583,10 @@ index 0000000..c6ac3a1
 +} finally {await browser.close()}
 diff --git a/tests/plus/controls.mjs b/tests/plus/controls.mjs
 new file mode 100644
-index 0000000..64e5983
+index 0000000..7fb6cff
 --- /dev/null
 +++ b/tests/plus/controls.mjs
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,80 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -6638,18 +7617,25 @@ index 0000000..64e5983
 + const p=await browser.newPage()
 + p.setDefaultTimeout(3500)
 + p.on('pageerror',e=>console.log(e.message))
-+ await p.route('https://demo.test/',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
++ await p.route('https://demo.test/',r=>r.fulfill({contentType:'text/html',body:'<div id="root" class="plus-mini"></div>'}))
 + await p.goto('https://demo.test/')
 + await p.addScriptTag({content:outputFiles[0].text})
 + await p.waitForSelector('#rate')
 + await p.waitForFunction(()=>window.rate===1)
 + await p.keyboard.press('ArrowRight')
-+ assert.equal(await p.evaluate(()=>window.seek),23)
-+ await p.keyboard.down('ArrowLeft')
-+ await p.waitForFunction(()=>window.rate===3)
-+ await p.keyboard.up('ArrowLeft')
-+ await p.waitForFunction(()=>window.rate===1)
-+ assert.equal(await p.evaluate(()=>window.seek),23)
++ assert.equal(await p.evaluate(()=>window.seek),25)
++ await p.keyboard.press('ArrowLeft')
++ assert.equal(await p.evaluate(()=>window.seek),15)
++ for(const key of ['ArrowLeft','ArrowRight']){
++  await p.evaluate(()=>window.seek=0)
++  await p.keyboard.down(key)
++  await p.waitForFunction(()=>window.rate===3)
++  await p.keyboard.up(key)
++  await p.waitForFunction(()=>window.rate===1)
++  assert.equal(await p.evaluate(()=>window.seek),0)
++ }
++ await p.evaluate(()=>document.querySelector('#root').dispatchEvent(new CustomEvent('plus-mini-command',{detail:'forward'})))
++ assert.equal(await p.evaluate(()=>window.seek),25)
 + await p.keyboard.press('ArrowUp')
 + assert.deepEqual(await p.evaluate(()=>[window.volume,window.muted]),[.6,false])
 + await p.keyboard.press('m')
@@ -6713,10 +7699,10 @@ index 0000000..2fcf98b
 +assert.equal(readingMode({text:'',images:[],video:true}),'video')
 diff --git a/tests/plus/dock.mjs b/tests/plus/dock.mjs
 new file mode 100644
-index 0000000..c7c583f
+index 0000000..dc2f08b
 --- /dev/null
 +++ b/tests/plus/dock.mjs
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,238 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -6880,6 +7866,7 @@ index 0000000..c7c583f
 +  assert.ok(await p.evaluate(()=>window.v.isConnected&&window.v.closest('.plus-mini')!==null))
 + }
 + await p.waitForFunction(()=>v.currentTime>0.2)
++ assert.equal(await mini.getByRole('button',{name:'+5 秒',exact:true}).count(),1)
 + assert.ok(await p.evaluate(()=>v===document.querySelector('.plus-mini video')&&!v.paused&&document.querySelector('#list').scrollTop===520))
 + await p.evaluate(()=>app.setTab('search'))
 + await p.locator('input').fill('demo')
@@ -7138,7 +8125,7 @@ index 0000000..e101927
 +}finally{await browser.close()}
 diff --git a/tests/plus/mods.test.ts b/tests/plus/mods.test.ts
 new file mode 100644
-index 0000000..be69fab
+index 0000000..09f5f8c
 --- /dev/null
 +++ b/tests/plus/mods.test.ts
 @@ -0,0 +1,43 @@
@@ -7171,7 +8158,7 @@ index 0000000..be69fab
 +const both=install(r,addon)
 +assert.throws(()=>remove(both,m.id),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.one',conflicts:['demo.list']})),/冲突/)
-+assert.throws(()=>install(r,read({...widget,minHost:'0.5.12'})),/宿主/)
++assert.throws(()=>install(r,read({...widget,minHost:'0.6.2'})),/宿主/)
 +assert.throws(()=>install(r,read({...widget,requires:{'demo.long':'2.0.0'}})),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.long',version:'2.0.0',requires:{'demo.list':'1.0.0'}})),/循环|类型/)
 +assert.equal(restore(JSON.stringify({[addon.id]:both[addon.id]})).registry[addon.id].enabled,false)
@@ -7385,7 +8372,7 @@ index 0000000..56a3899
 +}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..39914ed
+index 0000000..02926db
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
 @@ -0,0 +1,59 @@
@@ -7395,7 +8382,7 @@ index 0000000..39914ed
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
 +import {hostVersion} from '../../src/plus/mods.ts'
 +assert.equal(cfg.version,hostVersion)
-+assert.equal(hostVersion,'0.5.11')
++assert.equal(hostVersion,'0.6.1')
 +assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')
@@ -7573,6 +8560,115 @@ index 0000000..690b398
 + console.log('PASS oldest entry evicted when crossing cache limit')
 + assert.deepEqual(errors,[])
 +}finally{await browser.close()}
+diff --git a/tests/plus/preview.mjs b/tests/plus/preview.mjs
+new file mode 100644
+index 0000000..0b9c48a
+--- /dev/null
++++ b/tests/plus/preview.mjs
+@@ -0,0 +1,103 @@
++import {chromium} from 'playwright-core'
++import {build} from 'esbuild'
++import assert from 'node:assert/strict'
++import {createServer} from 'node:http'
++import {readFileSync} from 'node:fs'
++import {join} from 'node:path'
++
++const dir=process.env.HG_PREVIEW_FIXTURES
++const {outputFiles}=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
++ import {createRoot} from 'react-dom/client'
++ import PlayerControls from './src/components/PlayerControls'
++ import {Manager} from './src/plus/Manager'
++ const root=createRoot(document.querySelector('main'))
++ window.seeks=[]
++ window.show=(id=0,ready=true,fs=false)=>root.render(<><Manager/><PlayerControls
++   onSeek={n=>window.seeks.push(n)} paused={false} time={5} duration={36} rate={1} volume={1} fullscreen={fs}
++   seekKey={String(id)} previewReady={ready}
++   previewMedia={{url:location.origin+'/hpp/abc/'+id+'?v=0', format:id===1||id===4?'hls':'progressive'}} /></>)
++ window.show()
++`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env.PROD':'true'},outdir:'unused',write:false,bundle:true})
++let requests=[],unmarked=[]
++const server=createServer((req,res)=>{
++ const url=req.url.split('?')[0]
++ if(url==='/style.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(outputFiles.find(f=>f.path.endsWith('.css')).contents)
++ if(url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<link rel="stylesheet" href="/style.css"><main></main><style>.pm{height:120px;overflow:auto}.desktop-seek{position:relative;margin:180px 40px 0;height:18px}.desktop-seek input{margin:0;width:100%;height:100%}</style><script src="/test.js"></script>')
++ if(url==='/test.js')return res.end(outputFiles.find(f=>f.path.endsWith('.js')).contents)
++ if(url==='/favicon.ico')return res.end()
++ if(!new URL(req.url,'http://localhost').searchParams.has('preview','1'))unmarked.push(url)
++ requests.push(url)
++ const i=Number(url.split('/').pop())
++ if(!dir||i===2||!url.startsWith('/hpp/abc/')){res.writeHead(404);return res.end()}
++ if(i===5){setTimeout(()=>res.end(),800);return}
++ if(i===3){res.writeHead(200,{'Content-Length':99999999});return res.end()}
++ const data=i===1||i===4?Buffer.from(readFileSync(join(dir,'index.m3u8'),'utf8').replace(/seg(\d+)\.ts/g,(_,n)=>'/hpp/'+(i===4?'other':'abc')+'/'+(10+Number(n))+'?v=0')):
++  readFileSync(join(dir,i===0?'clip.mp4':'seg'+(i-10)+'.ts'))
++ const range=/bytes=(\d+)-(\d*)/.exec(req.headers.range??'')
++ const a=range?+range[1]:0,b=Math.min(data.length,range?.[2]?+range[2]+1:data.length)
++ if(range)res.setHeader('Content-Range','bytes '+a+'-'+(b-1)+'/'+data.length)
++ res.writeHead(range?206:200,{'Content-Length':b-a,'Accept-Ranges':'bytes'})
++ res.end(data.subarray(a,b))
++})
++await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
++const browser=await chromium.launch({channel:'msedge',headless:true})
++try{
++ const p=await browser.newPage(),errors=[]
++ p.on('pageerror',e=>{console.error(e);errors.push(e.message)})
++ p.setDefaultTimeout(4000)
++ await p.goto('http://127.0.0.1:'+server.address().port)
++ const toggle=p.locator('article').filter({hasText:'进度条预览'}).locator('button')
++ const bar=p.locator('.desktop-seek input'),box=p.locator('.hg-scrub'),pic=box.locator('canvas')
++ await bar.waitFor()
++ assert.equal(await toggle.count(),1,'one built-in timeline switch')
++ assert.equal(await toggle.getAttribute('aria-pressed'),'true')
++ const move=async n=>{const r=await bar.boundingBox();await p.mouse.move(r.x+r.width*n/36,r.y+8)}
++ const show=async (...args)=>{await p.evaluate(args=>window.show(...args),args);await p.waitForTimeout(60)}
++ await show(0,false);await move(17.1);await box.waitFor();await p.waitForTimeout(340)
++ assert.match(await box.innerText(),/00:17/);assert.equal(requests.length,0)
++ await show(2);await move(11);await p.mouse.move(0,0);await p.waitForTimeout(350)
++ assert.equal(requests.length,0)
++ await move(9);await p.waitForTimeout(650)
++ assert.ok(requests.length>0);assert.ok(await box.isVisible());assert.ok(!await pic.isVisible())
++ for(const pos of [12,14]){await move(pos);await p.waitForTimeout(450)}
++ const cooled=requests.length
++ await show(2,false);await show(2,true);await move(20);await p.waitForTimeout(550)
++ assert.equal(requests.length,cooled,'buffer changes must preserve failure cooldown')
++ console.log('PASS preview failure cooldown survives buffer changes')
++ if(dir){
++  const pixels=()=>pic.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.reduce((a,v)=>a+v,0))
++  for(const id of [0,1]){
++   await show(id,true,id===1);assert.ok(!await box.isVisible())
++   await move(17.1);await pic.waitFor();const first=await pixels();assert.ok(first>240*135*255)
++   const count=requests.length
++   await move(17.4);await p.waitForTimeout(340);assert.equal(requests.length,count)
++   await move(3.1);await pic.waitFor();assert.notEqual(await pixels(),first)
++   await move(.1);assert.ok((await box.boundingBox()).x>=0)
++   await move(35.9);const r=await box.boundingBox();assert.ok(r.x+r.width<=p.viewportSize().width)
++   console.log('decoded and cached',id?'HLS':'MP4',requests.length)
++  }
++  await show(5);await move(27);await p.waitForTimeout(350);assert.ok(requests.includes('/hpp/abc/5'))
++  await show(0);await move(17);await pic.waitFor();await p.waitForTimeout(700);assert.ok(await pic.isVisible())
++  await show(0,false);await move(20);await p.waitForTimeout(270);assert.ok(!await pic.isVisible())
++  await show(0,true);await pic.waitFor()
++  console.log('PASS delayed switch, low buffer, resume with pointer still')
++  for(const id of [3,4]){
++   await show(id);await move(15);await p.waitForTimeout(600)
++   assert.ok(!await pic.isVisible());assert.ok(requests.every(x=>x.startsWith('/hpp/abc/')))
++  }
++ }
++ assert.deepEqual(await p.evaluate(()=>window.seeks),[])
++ await move(7);await p.mouse.down();await move(20);await p.mouse.up()
++ const seeks=await p.evaluate(()=>window.seeks)
++ assert.equal(seeks.length,1);assert.ok(Math.abs(seeks[0]-20)<.2)
++ await p.mouse.move(0,0);assert.ok(!await box.isVisible())
++ await toggle.click();await p.reload();await bar.waitFor()
++ assert.equal(await toggle.getAttribute('aria-pressed'),'false')
++ const before=requests.length;await move(12);await p.waitForTimeout(400)
++ assert.ok(!await box.isVisible());assert.equal(requests.length,before)
++ await toggle.click();await move(10);await box.waitFor()
++ await p.getByText('安全模式',{exact:true}).click();await move(12);assert.ok(!await box.isVisible())
++ assert.deepEqual(unmarked,[],'every thumbnail request must be marked, including HLS children')
++ assert.deepEqual(errors,[])
++ console.log('preview interaction passed',dir?'with synthetic fixtures':'without media fixtures')
++}finally{await browser.close();server.closeAllConnections();server.close()}
 diff --git a/tests/plus/queue-player.mjs b/tests/plus/queue-player.mjs
 new file mode 100644
 index 0000000..c30df93
@@ -8087,7 +9183,7 @@ index 0000000..6238081
 +}finally{await browser.close()}
 diff --git a/tests/plus/smoke.mjs b/tests/plus/smoke.mjs
 new file mode 100644
-index 0000000..b6516ad
+index 0000000..3898c16
 --- /dev/null
 +++ b/tests/plus/smoke.mjs
 @@ -0,0 +1,470 @@
@@ -8194,8 +9290,8 @@ index 0000000..b6516ad
 + await probe.evaluate(()=>document.activeElement.blur())
 + await probe.keyboard.press('ArrowRight')
 + await probe.keyboard.press('ArrowLeft')
-+ assert.deepEqual(await probe.evaluate(()=>steps),[13,16,19,14])
-+ console.log('Right +3s, left -5s and volume/input focus isolation passed')
++ assert.deepEqual(await probe.evaluate(()=>steps),[15,20,25,20])
++ console.log('Right +5s, left -5s and volume/input focus isolation passed')
 + console.log('Lower-edge click and drag across duration change',times)
 + for(const mode of ['grid','detail']){
 +  await probe.evaluate(m=>searchTest(m),mode)
@@ -8563,10 +9659,10 @@ index 0000000..b6516ad
 +}finally{await browser.close()}
 diff --git a/tests/plus/tabs.mjs b/tests/plus/tabs.mjs
 new file mode 100644
-index 0000000..9100d8c
+index 0000000..1149369
 --- /dev/null
 +++ b/tests/plus/tabs.mjs
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,105 @@
 +import {build} from 'esbuild'
 +import {chromium} from 'playwright-core'
 +import assert from 'node:assert/strict'
@@ -8594,6 +9690,7 @@ index 0000000..9100d8c
 +   const id=p.args.mediaId
 +   if(id==="episode")window.prepared=p.args.episodeId
 +   calls.push('prepare:'+id)
++   if(id==='retry'&&calls.filter(x=>x==='prepare:retry').length===1)await new Promise(r=>window.finishRetry=r)
 +   if(id==='fail')throw Error('offline')
 +   if(id==='late')await new Promise(r=>window.finish=r)
 +   return {sessionId:id,playback:{}}
@@ -8651,6 +9748,23 @@ index 0000000..9100d8c
 + await p.evaluate(()=>{const base=Date.now;Date.now=()=>base()+95000})
 + assert.equal(await p.evaluate(()=>claim('busy')),undefined)
 + assert.equal(await p.evaluate(()=>freed.filter(x=>x==='busy').length),1)
++ await p.evaluate(()=>show(['retry']))
++ await p.waitForFunction(()=>!!window.finishRetry)
++ await p.evaluate(()=>{
++  const v=document.body.appendChild(document.createElement('video'))
++  Object.defineProperties(v,{paused:{value:false},readyState:{value:2}})
++  v.dispatchEvent(new Event('waiting'))
++  finishRetry()
++ })
++ await p.waitForFunction(()=>freed.includes('retry'))
++ await p.evaluate(()=>document.querySelector('video').remove())
++ await p.waitForTimeout(850)
++ assert.equal(await p.evaluate(()=>calls.filter(x=>x==='prepare:retry').length),1)
++ await p.evaluate(()=>{const now=Date.now;Date.now=()=>now()+11000})
++ await p.waitForFunction(()=>calls.includes('warm:retry'),null,{timeout:2400})
++ assert.equal(await p.evaluate(()=>calls.filter(x=>x==='prepare:retry').length),2)
++ assert.equal(await p.evaluate(()=>calls.filter(x=>x==='prepare:fail').length),1)
++ console.log('PASS foreground interruption, cooldown, resumed tab, no retry of plugin failure')
 + console.log('Foreground buffering, expiry and single disposal passed')
 + console.log('Tab warmup: serial three, suspension, handoff, mismatch, close, locked, error and late release passed')
 +}finally{await browser.close()}

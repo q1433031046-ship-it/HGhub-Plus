@@ -1,10 +1,17 @@
-# HGhub Plus v0.5.11
+# HGhub Plus v0.6.1
 
-**[Download Windows x64 ZIP · v0.5.11](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.11/HGhub-Plus-0.5.11-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.6.1](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.6.1/HGhub-Plus-0.6.1-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+## Version 0.6.1
+
+- Built-in timeline hover thumbnails are enabled by default and can be disabled in the mod center. Low buffer falls back to a timestamp.
+- Adaptive HLS buffering targets roughly five minutes, up to ten when conditions permit, with accurate buffered ranges, up to 90 seconds of back buffer and a 256 MiB soft budget. Actual buffering depends on source, bitrate and network.
+- Foreground playback takes priority; background tabs yield and resume automatically. Fixed stalls in prefetch after completed segments, preview contention and preview retry cooldown.
+- Short presses of either horizontal arrow now seek five seconds, including the mini-player forward button; holding the arrows still temporarily boosts speed.
 
 Version 0.5.11 prioritizes visible posters in favorites, history and the queue. Failed images can request a fresh reference from the provider or be retried individually. Favorite thumbnails are cached locally by default (300 MB). Clear or disable this cache in Plus settings. Removing a favorite may leave a thumbnail until eviction or clearing.
 
@@ -44,7 +51,7 @@ Back up your profile and close the original client first. Extract the archive to
 
 Open Speed in the sidebar for automatic list checks and ranked results. Choose custom dates, optionally hide titles marked as AI short dramas, and middle-click covers to add background tabs without starting playback. Mini player behavior is independently configurable.
 
-Go back during playback to keep watching in a floating player. Drag the video to move, drag the upper left corner to resize and double-click to restore. The mini player stays visible on Home until closed. Arrow keys seek +3s / −5s. Open the original page from details or playback when available.
+Go back during playback to keep watching in a floating player. Drag the video to move, drag the upper left corner to resize and double-click to restore. The mini player stays visible on Home until closed. Arrow keys seek +5s / −5s. Open the original page from details or playback when available.
 
 Hover and press Q to queue a card. Use R to rotate and 0 to reset during playback. The mod manager supports local declarative packages, rollback and safe mode. No general-purpose third-party script execution is provided. Noncommercial use only.
 
