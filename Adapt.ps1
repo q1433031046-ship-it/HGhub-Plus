@@ -70,6 +70,8 @@ try{
   RequireSuccess 'install'
   node scripts/test-app-updates.mjs
   RequireSuccess 'release checks'
+  node tests/plus/category-tabs.mjs
+  RequireSuccess 'category navigation'
   node tests/plus/smoke.mjs
   RequireSuccess 'UI'
   node tests/plus/dock.mjs

@@ -1,10 +1,12 @@
-# HGhub Plus v0.5.8
+# HGhub Plus v0.5.9
 
-**[Download Windows x64 ZIP · v0.5.8](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.8/HGhub-Plus-0.5.8-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.5.9](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.9/HGhub-Plus-0.5.9-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+Version 0.5.9 keeps category groups and sources on separate rows. Scroll either row with the mouse wheel. The active item stays visible when speed results reorder the sources or the window shrinks. Tab into a row, move focus with the arrow keys, Home or End, then press Enter or Space to select.
 
 Version 0.5.8 resumes paused videos when you select a title or poster, press Enter in the queue, or choose Play All. This works in both the full and mini player. Switching tabs still preserves pause. Failed covers can be retried individually in categories, search and the queue. Background tabs leave the strip in place. Use the wheel to scroll, arrows to focus, Enter to select and Delete to close. Large plugin media segments now stay binary during transfer.
 

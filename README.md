@@ -1,12 +1,18 @@
-# HGhub Plus v0.5.8
+# HGhub Plus v0.5.9
 
-**[直接下载 Windows 64 位 · v0.5.8（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.8/HGhub-Plus-0.5.8-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.8) · [更新日志](CHANGELOG.md) · [English](README.en.md)
+**[直接下载 Windows 64 位 · v0.5.9（ZIP）](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.5.9/HGhub-Plus-0.5.9-Windows-x64.zip)** · [发布说明与校验值](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.5.9) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
-只需下载 `HGhub-Plus-0.5.8-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
+只需下载 `HGhub-Plus-0.5.9-Windows-x64.zip`。GitHub 自动生成的 **Source code** 两个压缩包供开发者使用。
 
 ![HGhub Plus：挑片、排队、调整画面](docs/images/plus/cover.webp)
 
 HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做的非官方增强版。
+
+## 0.5.9 更新内容
+
+- 分类页的分组和片源各占一行。鼠标放在哪一行，滚轮就横向浏览那一行。内容放得下时，左右滚动按钮会隐藏。
+- 测速重新排序、延迟文字变长或窗口缩小时，当前选项会保持可见。用键盘浏览时优先显示焦点所在项。
+- 按 Tab 进入一行，用左右方向键、Home 或 End 移动焦点，按回车或空格确认。只移动焦点时，当前片源和播放内容保持不变。
 
 ## 0.5.8 更新内容
 
@@ -102,7 +108,7 @@ HGhub Plus 是给 Windows 上的 [HGhub](https://github.com/Minireel/HGhub) 做�
 
 1. 如果已在使用 HGhub 或旧版 Plus，请先退出并备份本机资料。两个版本共用片库，请勿同时运行。
 2. 将 ZIP 完整解压到新文件夹，双击 **HGhub Plus.exe**。程序需要 WebView2，未签名，不附带片源、账号或订阅。
-3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.8** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
+3. 打开 **设置 → 关于** 查看版本。**Plus 0.5.9** 是本次增强版，上游 HGhub 0.0.11 表示兼容基线，无需另行下载原版。
 
 ## 功能截图
 
