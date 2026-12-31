@@ -1,5 +1,21 @@
 # HGhub Plus 更新日志 / Changelog
 
+## 0.6.2 · Windows x64
+
+- 下载：首次保存前先新建或选择下载文件夹；可取消而不启动下载。之后默认使用该目录，可在下载管理中调整。
+- 播放标签：每个分区最多保留 32 个视频标签，本机保存顺序及所选分集；播放进度沿用原有本机记录。重开应用时恢复标签，但不自动播放；按需预加载并优先保证当前播放。
+- 搜索：聚合搜索最多同时请求 4 个来源，结果分批追加；聚合和普通列表共用筛选，分类分组、分页状态提示更清楚。实际能搜索、加载的内容取决于来源能力。
+- 海报：统一日期、清晰度、时长等角标的显示；待看、搜索与列表遇到缺图时可补载或重试。来源没有有效图像时仍可能显示占位图。
+- 进度条预览：修复开播后悬停出图迟缓、缓冲变化重复请求和鼠标停留约三秒时预览消失。HLS 预览依次读取相邻分片，避免争用同一预览通道。优先复用主播放已读取的 MP4 开头字节（最多 2 MiB、120 秒），保持主播放优先；播放器会话设有专用预留。因来源访问限制、范围请求、网络或编码等原因，预览可能回退为时间提示。
+
+### English
+
+- Downloads: choose or create a folder on the first download. Canceling does not start a job. Subsequent downloads use the selected folder, which can be changed in the download manager.
+- Video tabs: keep up to 32 tabs per section with locally saved order and selected episodes; playback progress continues to use the local watch record. Tabs are restored when the app reopens without automatically playing; background preparation continues to yield to foreground playback.
+- Search: aggregate requests run across up to four sources at once and append results in batches. Aggregate and regular lists share filters, with clearer category groups and paging indicators. Results depend on source capabilities.
+- Posters: consistent date, resolution and duration badges; recover missing images or retry in queues, search and lists. A placeholder remains when no usable image is available.
+- Timeline previews: fixed delayed thumbnails after playback starts, repeated requests on buffer changes and thumbnails disappearing after roughly three seconds of hovering. Read adjacent HLS segments sequentially to avoid contention for the preview slot. Reuse up to 2 MiB of the active MP4 prefix for up to 120 seconds when possible and reserve playback sessions. Network, provider, range support and codec limits may cause timestamp-only fallback.
+
 ## 0.6.1 · Windows x64
 
 - 新增进度条悬停画面预览，默认开启，可在模组中心单独关闭；当缓冲不足时自动退回时间提示。

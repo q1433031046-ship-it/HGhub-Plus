@@ -1,10 +1,20 @@
-# HGhub Plus v0.6.1
+# HGhub Plus v0.6.2
 
-**[Download Windows x64 ZIP · v0.6.1](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.6.1/HGhub-Plus-0.6.1-Windows-x64.zip)**
+**[Download Windows x64 ZIP · v0.6.2](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/download/v0.6.2/HGhub-Plus-0.6.2-Windows-x64.zip)**
 
 Extract the archive and run HGhub Plus.exe. The two Source code archives are for developers. HGhub 0.0.11 is the upstream baseline.
 
 [Changelog](CHANGELOG.md)
+
+## Version 0.6.2
+
+- Downloads: choose or create a folder on the first download. Canceling does not start a job. Subsequent downloads use the selected folder, which can be changed in the download manager.
+- Video tabs: keep up to 32 tabs per section with locally saved order and selected episodes; playback progress continues to use the local watch record. Tabs are restored when the app reopens without automatically playing; background preparation continues to yield to foreground playback.
+- Search: aggregate requests run across up to four sources at once and append results in batches. Aggregate and regular lists share filters, with clearer category groups and paging indicators. Results depend on source capabilities.
+- Posters: consistent date, resolution and duration badges; recover missing images or retry in queues, search and lists. A placeholder remains when no usable image is available.
+- Timeline previews: fixed delayed thumbnails after playback starts, repeated requests on buffer changes and thumbnails disappearing after roughly three seconds of hovering. Read adjacent HLS segments sequentially to avoid contention for the preview slot. Reuse up to 2 MiB of the active MP4 prefix for up to 120 seconds when possible and reserve playback sessions. Network, provider, range support and codec limits may cause timestamp-only fallback.
+
+Close both clients and back up shared data before upgrading. Retain the separate [0.6.1 installation or download](https://github.com/q1433031046-ship-it/HGhub-Plus/releases/tag/v0.6.1) for rollback.
 
 ## Version 0.6.1
 

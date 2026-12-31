@@ -596,10 +596,19 @@ index f6a3c24..19f0c32 100644
          "media.preload" => {
              manager
 diff --git a/src-tauri/crates/hpp/src/media.rs b/src-tauri/crates/hpp/src/media.rs
-index 0308157..a524d84 100644
+index 0308157..67e86ff 100644
 --- a/src-tauri/crates/hpp/src/media.rs
 +++ b/src-tauri/crates/hpp/src/media.rs
-@@ -32,6 +32,7 @@ const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+@@ -26,12 +26,16 @@ use std::{
+ };
+ use tokio_util::sync::CancellationToken;
+ 
++// Poster batches must leave room for playback, warm tabs and switching.
++const SESSION_LIMIT: usize = 64;
++const PLAYBACK_RESERVE: usize = 8;
+ const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+ /// 流式媒体上游超过这么久没有任何新字节，视为失效连接：结束响应交给播放器重试，
+ /// 而不是无限等待一个再也不会有数据的响应体。
  const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
  static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
      once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
@@ -607,7 +616,7 @@ index 0308157..a524d84 100644
  static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
      once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
  mod prefetch;
-@@ -104,6 +105,7 @@ impl Drop for ColdForegroundGuard {
+@@ -104,6 +108,7 @@ impl Drop for ColdForegroundGuard {
      }
  }
  struct Session {
@@ -615,7 +624,7 @@ index 0308157..a524d84 100644
      version: u64,
      refresh_input: Option<refresh::Input>,
      prepared: Mutex<Option<PreparedMedia>>,
-@@ -205,6 +207,9 @@ impl MediaSessions {
+@@ -205,6 +210,9 @@ impl MediaSessions {
              }
          });
      }
@@ -625,7 +634,7 @@ index 0308157..a524d84 100644
      pub fn release(&self, id: &str) {
          if let Some(s) = self.sessions.lock().unwrap().remove(id) {
              s.cancel.cancel();
-@@ -366,6 +371,7 @@ impl PluginManager {
+@@ -366,6 +374,7 @@ impl PluginManager {
              ),
          )]);
          let session = Arc::new(Session {
@@ -633,7 +642,16 @@ index 0308157..a524d84 100644
              version: 0,
              refresh_input: None,
              prepared: Mutex::new(None),
-@@ -541,6 +547,15 @@ impl PluginManager {
+@@ -396,7 +405,7 @@ impl PluginManager {
+             urls.push(format!("{base}/hpp/{id}/{index}"));
+         }
+         let mut all = self.sessions.sessions.lock().unwrap();
+-        if all.len() >= 64 {
++        if all.len() >= SESSION_LIMIT - PLAYBACK_RESERVE {
+             return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
+         }
+         all.insert(id.clone(), session);
+@@ -541,6 +550,15 @@ impl PluginManager {
              .collect::<Vec<_>>();
          if selected["kind"] == "page" {
              let url = selected["url"].as_str().unwrap();
@@ -649,7 +667,7 @@ index 0308157..a524d84 100644
              let host = crate::resolver_preferences::hostname(
                  url::Url::parse(url).unwrap().host_str().unwrap(),
              )?;
-@@ -696,6 +711,7 @@ impl PluginManager {
+@@ -696,6 +714,7 @@ impl PluginManager {
              }
          }
          let session = Arc::new(Session {
@@ -657,16 +675,41 @@ index 0308157..a524d84 100644
              version: replacement.as_ref().map_or(0, |(_, old)| old.version + 1),
              refresh_input: Some(refresh_input),
              prepared: Mutex::new(None),
-@@ -867,7 +883,27 @@ async fn serve_resource(
+@@ -752,7 +771,7 @@ impl PluginManager {
+         playback["subtitles"] = json!(subtitles);
+         playback.as_object_mut().unwrap().remove("streams");
+         let mut all = self.sessions.sessions.lock().unwrap();
+-        if replacement.is_none() && all.len() >= 64 {
++        if replacement.is_none() && all.len() >= SESSION_LIMIT {
+             return Err(PluginError::new(
+                 "RATE_LIMITED",
+                 "媒体会话数量超限，请关闭闲置播放",
+@@ -867,7 +886,43 @@ async fn serve_resource(
              .get(index)
              .cloned()
              .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体资源不存在"))?;
 -        let (gate, foreground) = if resource.kind == "image" {
 +        // Thumbnail requests use the same checked resources, but are not player seeks.
 +        let preview = resource.kind != "image" && query.get("preview").is_some_and(|v| v == "1");
++        let progressive = index == 0 && resource.kind == "media" && method == Method::GET;
++        let capture_policy = (progressive && !preview)
++            .then(|| prefetch::current_policy(&session, &resource));
 +        let mut preview_slot = None;
 +        let (gate, foreground) = if preview {
 +            let policy = prefetch::current_policy(&session, &resource);
++            if progressive {
++                let hit = tokio::select! {
++                    _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
++                    v = session.cache.preview_range(policy, &headers) => v,
++                };
++                if policy != prefetch::current_policy(&session, &resource)
++                    || session.expires_at.is_some_and(|t| t <= now())
++                    || session.cancel.is_cancelled()
++                {
++                    return Err(PluginError::cancelled());
++                }
++                if let Some(response) = hit { return Ok(response); }
++            }
 +            if let Some(item) = session.prefetch.get_cached(index, policy) {
 +                return prefetch::build_cached_response(&item, &method, &headers);
 +            }
@@ -686,7 +729,7 @@ index 0308157..a524d84 100644
              (&*IMAGE_TRANSFERS, None)
          } else {
              // Foreground media interrupts idle next-episode preloads and other sessions'
-@@ -882,15 +918,23 @@ async fn serve_resource(
+@@ -882,15 +937,34 @@ async fn serve_resource(
              }
              (&*MEDIA_TRANSFERS, Some(Foreground(manager.sessions.foreground.clone())))
          };
@@ -708,14 +751,25 @@ index 0308157..a524d84 100644
          };
 -        let response = proxy(&manager, &session, &id, index, resource, method, headers).await?;
          let (parts, body) = response.into_parts();
++        let mut tap = capture_policy.and_then(|policy|
++            session.cache.capture_prefix(policy, parts.status, &parts.headers));
          // Keep the permit for the streamed body, not only until response headers.
          let stream = body.into_data_stream().map(move |chunk| {
 -            let _keep = (&permit, &foreground);
 +            let _keep = (&permit, &foreground, &preview_slot);
++            if let (Some(prefix), Ok(bytes)) = (&tap, &chunk) {
++                // Never stall the player. On contention stop capturing this response.
++                let full = if let Ok(mut data) = prefix.try_lock() {
++                    let n = (preload::PREFIX - data.len()).min(bytes.len());
++                    data.extend_from_slice(&bytes[..n]);
++                    data.len() == preload::PREFIX
++                } else { true };
++                if full { tap = None; }
++            }
              chunk
          });
          Ok(Response::from_parts(parts, Body::from_stream(stream)))
-@@ -946,17 +990,26 @@ async fn proxy(
+@@ -946,17 +1020,26 @@ async fn proxy(
          return Ok(response);
      }
      let (parts, body) = response.into_parts();
@@ -747,7 +801,7 @@ index 0308157..a524d84 100644
                      None
                  }
              }
-@@ -999,6 +1052,27 @@ async fn proxy_upstream(
+@@ -999,6 +1082,27 @@ async fn proxy_upstream(
      incoming: HeaderMap,
      buffer_limit: usize,
  ) -> Result<Response<Body>> {
@@ -775,7 +829,7 @@ index 0308157..a524d84 100644
      let network = &session.providers[&r.provider].0;
      let transform = r.transforms.get(&r.kind).filter(|v| !v.is_null());
      let buffered =
-@@ -1066,7 +1140,10 @@ async fn proxy_upstream(
+@@ -1066,7 +1170,10 @@ async fn proxy_upstream(
              }
          }
          let cancel = session.cancel.clone();
@@ -787,7 +841,7 @@ index 0308157..a524d84 100644
          let body = if method == Method::HEAD {
              Body::empty()
          } else {
-@@ -1081,6 +1158,7 @@ async fn proxy_upstream(
+@@ -1081,6 +1188,7 @@ async fn proxy_upstream(
          let Some(chunk) = chunk else {
              break;
          };
@@ -795,7 +849,7 @@ index 0308157..a524d84 100644
          if data.len() + chunk.len() > buffer_limit {
              return Err(PluginError::invalid("媒体资源超过缓冲预算"));
          }
-@@ -1178,7 +1256,9 @@ async fn proxy_upstream(
+@@ -1178,7 +1286,9 @@ async fn proxy_upstream(
              Ok(format!("{base}/hpp/{id}/{index}?v={}", session.version))
          })?
          .into_bytes();
@@ -960,6 +1014,137 @@ index 26524a3..a32bb03 100644
              version: 0,
              refresh_input: None,
              prepared: Mutex::new(None),
+diff --git a/src-tauri/crates/hpp/src/media/preload.rs b/src-tauri/crates/hpp/src/media/preload.rs
+index e001368..4a17871 100644
+--- a/src-tauri/crates/hpp/src/media/preload.rs
++++ b/src-tauri/crates/hpp/src/media/preload.rs
+@@ -4,7 +4,7 @@ use axum::body::{to_bytes, Bytes};
+ use std::time::Instant;
+ 
+ const BUDGET: usize = 16 * 1024 * 1024;
+-const PREFIX: usize = 2 * 1024 * 1024;
++pub(super) const PREFIX: usize = 2 * 1024 * 1024;
+ 
+ #[derive(Clone)]
+ struct Entry {
+@@ -17,13 +17,85 @@ struct Entry {
+     policy: (u64, bool),
+     request_range: Option<String>,
+ }
++// Only the first contiguous response of the progressive root is eligible.
++// Never use these bytes for playback, or combine different HTTP responses.
++struct PreviewPrefix {
++    policy: (u64, bool),
++    total: u64,
++    started: Instant,
++    data: Arc<Mutex<Vec<u8>>>,
++}
++
+ #[derive(Default)]
+ pub(super) struct Cache {
++    preview: Mutex<Option<PreviewPrefix>>,
+     entries: Mutex<Vec<Entry>>,
+     pending: tokio::sync::Mutex<()>,
+     cancel: Mutex<Option<CancellationToken>>,
+ }
+ impl Cache {
++    pub(super) fn capture_prefix(
++        &self, policy: (u64, bool), status: StatusCode, headers: &HeaderMap,
++    ) -> Option<Arc<Mutex<Vec<u8>>>> {
++        if headers.contains_key("content-encoding") {
++            return None;
++        }
++        let total = match status {
++            StatusCode::PARTIAL_CONTENT => {
++                let (start, _, total) = content_range(headers.get("content-range")?.to_str().ok()?)?;
++                if start != 0 { return None; }
++                total
++            }
++            StatusCode::OK => headers.get("content-length")?.to_str().ok()?.parse().ok()?,
++            _ => return None,
++        };
++        if total == 0 { return None; }
++        let data = Arc::new(Mutex::new(Vec::new()));
++        *self.preview.lock().ok()? = Some(PreviewPrefix {
++            policy, total, started: Instant::now(), data: data.clone(),
++        });
++        Some(data)
++    }
++
++    // The foreground stream may be just a few chunks behind the thumbnail request.
++    // Wait only for a live capture. Never hold a lock or a network slot while waiting.
++    pub(super) async fn preview_range(
++        &self, policy: (u64, bool), headers: &HeaderMap,
++    ) -> Option<Response<Body>> {
++        for attempt in 0..=25 {
++            let mut arriving = false;
++            let hit = self.try_preview_range(policy, headers, &mut arriving);
++            if !arriving || attempt == 25 { return hit; }
++            tokio::time::sleep(Duration::from_millis(50)).await;
++        }
++        None
++    }
++
++    fn try_preview_range(
++        &self, policy: (u64, bool), headers: &HeaderMap, arriving: &mut bool,
++    ) -> Option<Response<Body>> {
++        if !headers.contains_key("range") || headers.contains_key("if-range") { return None; }
++        let current = self.preview.lock().ok()?;
++        let prefix = current.as_ref()?;
++        if prefix.policy != policy || prefix.started.elapsed() >= Duration::from_secs(120) {
++            return None;
++        }
++        let (start, end) = requested(headers, prefix.total)?;
++        let data = prefix.data.lock().ok()?;
++        if end >= data.len() as u64 {
++            *arriving = end < PREFIX as u64 && Arc::strong_count(&prefix.data) > 1;
++            return None;
++        }
++        let bytes = Bytes::copy_from_slice(&data[start as usize..=end as usize]);
++        Response::builder()
++            .status(StatusCode::PARTIAL_CONTENT)
++            .header("content-range", format!("bytes {start}-{end}/{}", prefix.total))
++            .header("content-length", bytes.len())
++            .header("cache-control", "no-store")
++            .header("accept-ranges", "bytes")
++            .body(Body::from(bytes)).ok()
++    }
++
+     pub(super) fn cancel(&self) {
+         if let Some(token) = self.cancel.lock().unwrap().take() {
+             token.cancel();
+@@ -501,6 +573,31 @@ fn plan(text: &str, position: f64) -> (Vec<usize>, Vec<(usize, Option<String>)>)
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[tokio::test]
++    async fn preview_waits_for_inflight_prefix_without_splicing_responses() {
++        let cache = Cache::default();
++        let policy = (7, true);
++        let mut headers = HeaderMap::new();
++        headers.insert("content-length", "128".parse().unwrap());
++        let writer = cache.capture_prefix(policy, StatusCode::OK, &headers).unwrap();
++        headers.insert("range", "bytes=4-7".parse().unwrap());
++        writer.lock().unwrap().extend_from_slice(b"abcd");
++        let read = cache.preview_range(policy, &headers);
++        let fill = async {
++            tokio::time::sleep(Duration::from_millis(15)).await;
++            writer.lock().unwrap().extend_from_slice(b"efgh");
++        };
++        let (response, _) = tokio::join!(read, fill);
++        let body = response.unwrap().into_body();
++        assert_eq!(&to_bytes(body, 4).await.unwrap()[..], b"efgh");
++        assert!(cache.preview_range((8, true), &headers).await.is_none());
++        assert!(cache.preview_range((7, false), &headers).await.is_none());
++        let next = cache.capture_prefix(policy, StatusCode::OK, &headers).unwrap();
++        next.lock().unwrap().extend_from_slice(b"new!");
++        drop(next);
++        assert!(cache.preview_range(policy, &headers).await.is_none());
++    }
++
+     #[test]
+     fn warm_plan_uses_resume_dependencies_and_selected_audio() {
+         let (_, parts) = plan("#EXTM3U\n#EXT-X-KEY:URI=\"http://local/1\"\n#EXT-X-MAP:URI=\"http://local/2\"\n#EXTINF:10,\nhttp://local/3\n#EXTINF:10,\nhttp://local/4\n#EXT-X-ENDLIST", 12.0);
 diff --git a/src-tauri/crates/hpp/src/prelude.js b/src-tauri/crates/hpp/src/prelude.js
 index 41c20ad..4b5ad27 100644
 --- a/src-tauri/crates/hpp/src/prelude.js
@@ -1205,13 +1390,46 @@ index 1d1c8eb..1a1cdb5 100644
  }
  
 diff --git a/src-tauri/crates/hpp/tests/playback_performance.rs b/src-tauri/crates/hpp/tests/playback_performance.rs
-index 302750a..fb30eeb 100644
+index 302750a..fe3d95c 100644
 --- a/src-tauri/crates/hpp/tests/playback_performance.rs
 +++ b/src-tauri/crates/hpp/tests/playback_performance.rs
-@@ -290,5 +290,36 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'
+@@ -194,6 +194,20 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'
+                 seen.lock().unwrap().last().unwrap().1,
+                 format!("bytes={}-{}", 2 * 1024 * 1024, SIZE - 1)
+             );
++            let before = seen.lock().unwrap().len();
++            let preview = format!("{}&preview=1", media.url);
++            let frame = client.get(&preview).header("range", "bytes=120-65000")
++                .send().await.unwrap();
++            assert_eq!(frame.status(), 206);
++            assert_eq!(frame.headers()["content-range"], format!("bytes 120-65000/{SIZE}"));
++            assert_eq!(&frame.bytes().await.unwrap()[..], &data[120..65001]);
++            assert_eq!(seen.lock().unwrap().len(), before, "preview re-downloaded playback bytes");
++            let stale = preview.replace("?v=0", "?v=1");
++            assert!(!client.get(stale).header("range","bytes=0-99").send().await.unwrap().status().is_success());
++            let tail = client.get(&preview).header("range", "bytes=2500000-2500100")
++                .send().await.unwrap().bytes().await.unwrap();
++            assert_eq!(&tail[..], &data[2500000..2500101]);
++            assert_eq!(seen.lock().unwrap().len(), before + 1);
+         } else {
+             let root = client
+                 .get(&media.url)
+@@ -290,5 +304,51 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'
          }
          manager.sessions.release(&media.session_id);
      }
++    // Fill the poster pool before starting a new player. Reserve slots for playback.
++    let mut posters = Vec::new();
++    for _ in 0..64 {
++        match manager.prepare_assets("fixture.performance", vec![json!(format!("{base}/cover.jpg"))]).await {
++            Ok(value) => posters.push(value["sessionId"].as_str().unwrap().to_owned()),
++            Err(err) => {
++                assert_eq!(err.code, "RATE_LIMITED");
++                break;
++            }
++        }
++    }
++    assert_eq!(posters.len(), 56);
 +    // Preview reads must never move the player's lookahead window.
 +    let media = manager
 +        .prepare_media(
@@ -1243,6 +1461,9 @@ index 302750a..fb30eeb 100644
 +    }).await.expect("foreground playback must retain lookahead");
 +    manager.sessions.release(&media.session_id);
 +    assert_eq!(client.get(&preview).send().await.unwrap().status(), 404);
++    for session in posters {
++        manager.sessions.release(&session);
++    }
      server.abort();
  }
 diff --git a/src-tauri/crates/hpp/tests/playback_selection.rs b/src-tauri/crates/hpp/tests/playback_selection.rs
@@ -1344,7 +1565,7 @@ index 25e3645..ab478d1 100644
 +    assert_eq!(error.code, "INVALID_ARGUMENT");
 +}
 diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
-index 8f02382..74c3142 100644
+index 8f02382..e401742 100644
 --- a/src-tauri/src/lib.rs
 +++ b/src-tauri/src/lib.rs
 @@ -1,9 +1,13 @@
@@ -1376,7 +1597,7 @@ index 8f02382..74c3142 100644
  /// WebKitGTK 的 MSE 在 seek 之后会把数据交给 libav 的 H.264 解码器，后者报
  /// “Failed to send data for decoding”，整个 MediaSource 随即失效。改用 OpenH264
  /// 解码可以绕开这个缺陷。GStreamer 按顺序应用排名，用户配置放在最后生效。
-@@ -91,6 +103,17 @@ pub fn run() {
+@@ -91,6 +103,19 @@ pub fn run() {
              let _ = (window, event);
          })
          .invoke_handler(tauri::generate_handler![
@@ -1385,6 +1606,8 @@ index 8f02382..74c3142 100644
 +            #[cfg(target_os = "windows")]
 +            mods::plus_versions,
 +            plus_local_categories,
++            #[cfg(target_os = "windows")]
++            plus_files::plus_download_dir,
 +            #[cfg(target_os = "windows")]
 +            plus_files::plus_begin,
 +            #[cfg(target_os = "windows")]
@@ -1564,17 +1787,18 @@ index 0000000..5c498f5
 +}
 diff --git a/src-tauri/src/plus_files.rs b/src-tauri/src/plus_files.rs
 new file mode 100644
-index 0000000..a5c320d
+index 0000000..80fc8ab
 --- /dev/null
 +++ b/src-tauri/src/plus_files.rs
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,365 @@
 +use std::{
 +    collections::HashMap,
 +    fs::{self, File, OpenOptions},
 +    io::{Seek, SeekFrom, Write},
-+    path::PathBuf,
++    path::{Path, PathBuf},
 +    sync::{LazyLock, Mutex},
 +};
++use tauri::Manager;
 +use tauri_plugin_dialog::DialogExt;
 +use tauri_plugin_opener::OpenerExt;
 +
@@ -1694,17 +1918,106 @@ index 0000000..a5c320d
 +        }
 +    }
 +}
++// Keep the picker independent of FILES so active downloads can keep writing.
++static PICKER: Mutex<()> = Mutex::new(());
++
++fn config_path(window: &tauri::Window) -> Answer<PathBuf> {
++    window
++        .path()
++        .app_local_data_dir()
++        .map(|p| p.join("plus-download-dir.json"))
++        .map_err(|_| "无法定位下载设置".into())
++}
++
++fn read_dir_pref(config: &Path) -> Answer<Option<PathBuf>> {
++    let raw = match fs::read(config) {
++        Ok(raw) => raw,
++        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
++        Err(e) => return Err(failure(e)),
++    };
++    Ok(serde_json::from_slice::<PathBuf>(&raw)
++        .ok()
++        .filter(|p| p.is_absolute()))
++}
++
++fn save_dir_pref(config: &Path, dir: &Path) -> Answer<()> {
++    let parent = config.parent().ok_or("下载设置路径无效")?;
++    fs::create_dir_all(parent).map_err(failure)?;
++    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(failure)?;
++    serde_json::to_writer(&mut tmp, dir).map_err(|_| "无法写入下载设置")?;
++    tmp.as_file().sync_all().map_err(failure)?;
++    tmp.persist(config).map_err(|e| failure(e.error))?;
++    Ok(())
++}
++
++fn resolve_dir(
++    config: &Path,
++    change: bool,
++    pick: impl FnOnce() -> Answer<Option<PathBuf>>,
++) -> Answer<Option<PathBuf>> {
++    let _picker = PICKER.try_lock().map_err(|_| "请先完成当前目录选择")?;
++    if !change {
++        if let Some(dir) = read_dir_pref(config)? {
++            if dir.is_dir() && tempfile::NamedTempFile::new_in(&dir).is_ok() {
++                return Ok(Some(dir));
++            }
++        }
++    }
++    let Some(dir) = pick()? else { return Ok(None) };
++    if !dir.is_absolute() || !dir.is_dir() {
++        return Err("请选择有效的文件夹".into());
++    }
++    // Verify the same no-overwrite finalization used by Target before downloading.
++    let probe = tempfile::NamedTempFile::new_in(&dir).map_err(failure)?;
++    let link = dir.join(format!("HG-{}.probe", unique_id()));
++    fs::hard_link(probe.path(), &link)
++        .map_err(|e| format!("请选择支持硬链接的目录，例如 NTFS。{}", failure(e)))?;
++    fs::remove_file(&link).map_err(failure)?;
++    drop(probe);
++    save_dir_pref(config, &dir)?;
++    Ok(Some(dir))
++}
++
++fn choose(window: &tauri::Window, change: bool) -> Answer<Option<PathBuf>> {
++    resolve_dir(&config_path(window)?, change, || {
++        window
++            .dialog()
++            .file()
++            .set_title("选择或新建默认下载文件夹")
++            .blocking_pick_folder()
++            .map(|p| p.into_path().map_err(|_| "无效目录".to_string()))
++            .transpose()
++    })
++}
++
++#[tauri::command]
++pub async fn plus_download_dir(window: tauri::Window, change: bool) -> Answer<Option<String>> {
++    if window.label() != "main" {
++        return Err("窗口不匹配".into());
++    }
++    tauri::async_runtime::spawn_blocking(move || {
++        let dir = if change {
++            choose(&window, true)?
++        } else {
++            read_dir_pref(&config_path(&window)?)?.filter(|p| p.is_dir())
++        };
++        Ok(dir.map(|p| p.to_string_lossy().into_owned()))
++    })
++    .await
++    .map_err(|_| "无法读取下载目录")?
++}
++
 +#[tauri::command]
 +pub async fn plus_begin(window: tauri::Window, title: String) -> Answer<Option<String>> {
 +    if window.label() != "main" {
 +        return Err("窗口不匹配".into());
 +    }
 +    tauri::async_runtime::spawn_blocking(move || {
-+        let Some(dir) = window.dialog().file().blocking_pick_folder() else {
++        let Some(dir) = choose(&window, false)? else {
 +            return Ok(None);
 +        };
 +        let id = unique_id();
-+        let target = Target::start(dir.into_path().map_err(|_| "无效目录")?, &title, &id)?;
++        let target = Target::start(dir, &title, &id)?;
 +        FILES
 +            .lock()
 +            .map_err(|_| "文件忙")?
@@ -1779,6 +2092,48 @@ index 0000000..a5c320d
 +mod tests {
 +    use super::*;
 +    #[test]
++    fn default_dir_cancel_reuse_switch_and_recover() {
++        let temp = tempfile::tempdir().unwrap();
++        let config = temp.path().join("settings").join("download-dir.json");
++        let a = temp.path().join("目录 A");
++        let b = temp.path().join("B");
++        fs::create_dir(&a).unwrap();
++        fs::create_dir(&b).unwrap();
++        assert!(resolve_dir(&config, false, || Ok(None)).unwrap().is_none());
++        assert!(!config.exists());
++        assert_eq!(
++            resolve_dir(&config, false, || Ok(Some(a.clone()))).unwrap(),
++            Some(a.clone())
++        );
++        let old = Target::start(a.clone(), "old", "before").unwrap();
++        assert_eq!(
++            resolve_dir(&config, false, || panic!("unexpected picker")).unwrap(),
++            Some(a.clone())
++        );
++        assert!(resolve_dir(&config, true, || Ok(None)).unwrap().is_none());
++        assert_eq!(read_dir_pref(&config).unwrap(), Some(a.clone()));
++        assert!(resolve_dir(&config, true, || Ok(Some(a.join("missing")))).is_err());
++        assert_eq!(read_dir_pref(&config).unwrap(), Some(a.clone()));
++        assert_eq!(
++            resolve_dir(&config, true, || Ok(Some(b.clone()))).unwrap(),
++            Some(b.clone())
++        );
++        assert_eq!(old.dir, a);
++        assert_eq!(fs::read_dir(&b).unwrap().count(), 0);
++        fs::remove_dir(&b).unwrap();
++        assert_eq!(
++            resolve_dir(&config, false, || Ok(Some(a.clone()))).unwrap(),
++            Some(a.clone())
++        );
++        assert!(!b.exists());
++        fs::write(&config, b"bad").unwrap();
++        assert_eq!(
++            resolve_dir(&config, false, || Ok(Some(a.clone()))).unwrap(),
++            Some(a)
++        );
++    }
++
++    #[test]
 +    fn independent_partial_and_no_overwrite() {
 +        let dir = std::env::temp_dir().join(unique_id());
 +        fs::create_dir(&dir).unwrap();
@@ -1802,7 +2157,7 @@ index 0000000..a5c320d
 +    }
 +}
 diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
-index 5b5d679..6fb5e2f 100644
+index 5b5d679..3a82d62 100644
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
 @@ -1,19 +1,19 @@
@@ -1811,7 +2166,7 @@ index 5b5d679..6fb5e2f 100644
 -  "productName": "HGhub",
 -  "version": "0.0.11",
 +  "productName": "HGhub Plus",
-+  "version": "0.6.1",
++  "version": "0.6.2",
    "identifier": "com.hghub.player",
    "build": {
      "beforeDevCommand": "node scripts/sync-android-network.mjs && pnpm dev",
@@ -1848,19 +2203,20 @@ index 0000000..1eaa962
 +    assert!(entries.as_array().unwrap().is_empty());
 +}
 diff --git a/src/App.tsx b/src/App.tsx
-index 9c54223..7a8ac90 100644
+index 9c54223..2d7240c 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
-@@ -1,3 +1,8 @@
+@@ -1,3 +1,9 @@
 +import HistoryPage from './plus/HistoryPage'
 +import {localReader} from './plus/localRules'
 +import {Downloads} from './plus/DownloadPage'
++import {useTabPersistence} from './plus/tabPersistence'
 +import {useTabWarm} from './plus/useTabWarm'
 +import {guardDownloads,useJobs} from './plus/downloads'
  import { useEffect, useRef, useState } from "react";
  import { useStore, type Tab } from "./store";
  import { isMobile } from "./environment";
-@@ -21,13 +26,31 @@ import "./plugins/legacy-adapter.css";
+@@ -21,13 +27,32 @@ import "./plugins/legacy-adapter.css";
  import "./plugins/watch-experience.css";
  import "./plugins/refined-pages.css";
  import "./plugins/source-tags.css";
@@ -1882,7 +2238,8 @@ index 9c54223..7a8ac90 100644
 +  const [recent,remember]=useState<string[]>([])
 +  const current=app.dock||top
 +  const downloading=useJobs().some(j=>j.status==='下载中'||j.status==='等待中')
-+  useTabWarm(app.videoTabs,current?.key,downloading||plus.safe||isMobile,recent,host)
++  useTabPersistence(plus.zone,plus.safe||isMobile,app.videoTabs,app.setVideoTabs)
++  useTabWarm(app.videoTabs,current?.key,downloading||plus.safe||isMobile||(app.tab==='home'&&!current),recent,host)
 +  useEffect(()=>{
 +    if(current?.kind==='media'&&app.videoTabs.some(t=>t.key===current.key))
 +      remember(old=>[current.key,...old.filter(k=>k!==current.key)].slice(0,3))
@@ -1890,11 +2247,11 @@ index 9c54223..7a8ac90 100644
 +  const livePages=app.dock?[...app.stack,app.dock]:app.stack
 +  const pages=[...livePages,...app.videoTabs.filter(t=>recent.includes(t.key)&&!livePages.some(p=>p.key===t.key))]
 +  useEffect(()=>{if(plus.safe)app.setDock(undefined)},[plus.safe])
-+  useEffect(()=>()=>{app.setDock(undefined);app.setVideoTabs([])},[plus.zone,plus.safe])
++  useEffect(()=>()=>{app.setDock(undefined)},[plus.zone,plus.safe])
    const backRef=useRef(()=>{});
    backRef.current=()=>{if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(app.tab!=="home")app.setTab("home");else void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
    useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current()).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);
-@@ -41,20 +64,38 @@ function Application() {
+@@ -41,20 +66,38 @@ function Application() {
      else if(e.key==="/"){e.preventDefault();app.setTab("search");}
      else if(!e.repeat&&["1","2","3","4"].includes(e.key))app.setTab((["home","search","category","profile"] as Tab[])[Number(e.key)-1]);
    };window.addEventListener("keydown",fn);return()=>window.removeEventListener("keydown",fn);},[app.pop,app.setTab,app.fs]);
@@ -1905,7 +2262,7 @@ index 9c54223..7a8ac90 100644
 +    keep(old=>old.includes(name)?old:[...old,name])
 +  },[app.tab])
 +  useEffect(()=>{
-+    const timer=setTimeout(()=>keep(old=>old.filter(n=>n===app.tab)),180000)
++    const timer=setTimeout(()=>keep(old=>old.filter(n=>n===app.tab||n==="search"||n==="category")),180000)
 +    return ()=>clearTimeout(timer)
 +  },[app.tab])
    const tabH = app.tabIcons ? 50 : 40;
@@ -1941,7 +2298,7 @@ index 9c54223..7a8ac90 100644
      {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
      {app.platform==="windows"&&<ResizeHandles/>}
    </div>;
-@@ -66,16 +107,16 @@ function ContentRoute({ page, active }: { page: Extract<import("./store").Page,
+@@ -66,16 +109,16 @@ function ContentRoute({ page, active }: { page: Extract<import("./store").Page,
    if (page.kind === "recommendations") return <PluginRecommendations key={key} plugin={plugin} open={(pluginId,mediaId)=>app.push({kind:"media",pluginId,mediaId})} openSection={(pluginId,sectionId,title)=>app.push({kind:"section",pluginId,sectionId,title})} onBack={app.pop}/>;
    if (page.kind === "feed") return <FeedPage key={key} plugin={plugin} active={active} onBack={app.pop} openMedia={mediaId => app.push({ kind: "media", pluginId: plugin.meta.id, mediaId })}/>;
    if (page.kind === "live") return <LivePage key={key} plugin={plugin} active={active} onBack={app.pop}/>;
@@ -2040,13 +2397,13 @@ index 0b90dba..3aa50f7 100644
        </div>
      </nav>
 diff --git a/src/components/Feed.tsx b/src/components/Feed.tsx
-index 3f69fc3..1360d0f 100644
+index 3f69fc3..8bb941f 100644
 --- a/src/components/Feed.tsx
 +++ b/src/components/Feed.tsx
 @@ -1,5 +1,8 @@
  import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
  import { getCurrentWindow } from "@tauri-apps/api/window";
-+import type {BufferInfo} from '../plus/buffer'
++import {previewReserve,type BufferInfo} from '../plus/buffer'
 +import {Transfer} from '../plus/Transfer'
 +import {seekKey, SEEK_STEP_SECONDS} from "../plus/seekKey";
  import { setMobileOrientation } from "../orientation";
@@ -2093,11 +2450,11 @@ index 3f69fc3..1360d0f 100644
      stopIdleTimer();
      if (!isDesktop && !autoHideMobile) return;
      idleTimer.current = window.setTimeout(() => {
-+      if (isDesktop && boxRef.current?.querySelector(".desktop-seek .hg-scrub:not([hidden])")) return;
++      if (isDesktop && boxRef.current?.closest(".player-root")?.querySelector(".desktop-seek .hg-scrub:not([hidden])")) return;
        if (autoHideMobile && CSS.supports("selector(:focus-visible)") && boxRef.current?.querySelector(":focus-visible")) return;
        setIdle(true);
      }, 2800);
-@@ -149,8 +161,36 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -149,8 +161,40 @@ export default function Feed({media, position, active=true, preparing=false, err
    } | null>(null);
  
    /* 倍速：长按 / 锁定 → 2.0x，否则用基准倍速 */
@@ -2131,11 +2488,15 @@ index 3f69fc3..1360d0f 100644
 +      window.removeEventListener('blur',reset);window.removeEventListener('pointerdown',reset)}
 +  },[active,controlsLocked,store.dock,panel,playKey])
    /* 进度条显示百分比（拖动时用拖动值） */
-+  const previewReady=buffered.ahead>=Math.min(8*Math.max(1,effRate),Math.max(.1,duration-playbackTime-.1));
++  const previewGate=useRef({key:playKey,ready:false})
++  const previewReady=!waiting && ((paused && buffered.ahead>0) ||
++    previewReserve(buffered.ahead,duration-playbackTime,effRate,
++      previewGate.current.key===playKey && previewGate.current.ready))
++  useEffect(()=>{previewGate.current={key:playKey,ready:previewReady}},[playKey,previewReady])
    const barProgress = barPct ?? (duration ? time / duration : 0);
    const hasVideoSize = vsize?.key === playKey && vsize.h > 0;
    const isLandscapeVideo = hasVideoSize && vsize.w > vsize.h;
-@@ -231,24 +271,44 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -231,24 +275,44 @@ export default function Feed({media, position, active=true, preparing=false, err
    useEffect(()=>{videoRef.current?.rate(effRate);},[effRate,playKey]);
    useEffect(()=>{if(!panel || !active)return;return registerBackHandler(()=>{setPanel(null);return true;},10);},[panel,active]);
    useEffect(()=>{const sync=()=>setFullscreen(!!document.fullscreenElement);document.addEventListener("fullscreenchange",sync);return()=>document.removeEventListener("fullscreenchange",sync);},[]);
@@ -2185,7 +2546,7 @@ index 3f69fc3..1360d0f 100644
    const showDetails = () => { if (!isDesktop && fs) { setPanel('detail'); return; } setPanel(null); if (onOpenDetail) onOpenDetail(); else setPanel("detail"); };
    const panelContent=panel && <><header className="legacy-panel-heading"><h2>{{detail:"作品详情",episodes:"选集",comments:"评论",playback:"画质与线路",more:"更多播放选项"}[panel]}</h2><button aria-label="关闭面板" onClick={()=>setPanel(null)}><IClose size={18}/></button></header><div className="legacy-panel-body">
      {panel === "more" ? <div className="hg-more-menu">
-@@ -262,7 +322,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -262,7 +326,7 @@ export default function Feed({media, position, active=true, preparing=false, err
        <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{setMuted(false);setVolume(Number(e.target.value));}}/></label>
        <button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>
        <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button>
@@ -2194,7 +2555,7 @@ index 3f69fc3..1360d0f 100644
        {onBack&&<button onClick={onBack}><IBack size={19}/>退出播放</button>}
      </div> : panels[panel]}
      {panel==="playback"&&media?.playback.subtitles?.some(t=>t.format==="vtt")&&<label className="flex flex-col gap-2 mt-4">字幕<select aria-label="字幕" value={subtitle} onChange={e=>{const n=Number(e.target.value);setSubtitle(n);const v=videoRef.current?.el();if(v)Array.from(v.textTracks).forEach((t,i)=>{t.mode=i===n?"showing":"disabled";});}}><option value={-1}>字幕关闭</option>{media.playback.subtitles.filter(t=>t.format==="vtt").map((t,i)=><option key={t.url} value={i}>{t.label||t.language||`字幕 ${i+1}`}</option>)}</select></label>}
-@@ -662,10 +722,11 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -662,10 +726,11 @@ export default function Feed({media, position, active=true, preparing=false, err
                        </button>
                      </div>
                    )}
@@ -2207,7 +2568,7 @@ index 3f69fc3..1360d0f 100644
                      <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
                        <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
                          <span>视频暂时无法加载</span>
-@@ -674,6 +735,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -674,6 +739,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                            onClick={() => { setErr(""); onRetry?.(); }}>
                            重新加载
                          </button>
@@ -2215,7 +2576,7 @@ index 3f69fc3..1360d0f 100644
                        </div>
                      </div>
                    )}
-@@ -786,6 +848,7 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -786,6 +852,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                        onClick={() => { setErr(""); setPhase('loading'); onRetry?.(); }}>
                        重新加载
                      </button>
@@ -2223,7 +2584,7 @@ index 3f69fc3..1360d0f 100644
                    </div>
                  </div>
                )}
-@@ -843,7 +906,13 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -843,7 +910,13 @@ export default function Feed({media, position, active=true, preparing=false, err
                  {onBack&&<button aria-label="返回" onClick={onBack}><IBack size={22}/></button>}
                  <div className="hg-watch-title"><h1>{title}</h1><p>{episodeLabel ? `${episodeLabel}${episodeCount?` / 共 ${episodeCount} 集`:""}` : author}{qualityLabel ? ` · ${qualityLabel}` : ""}</p></div>
                  {!isDesktop&&<><button aria-label={muted?"取消静音":"静音"} onClick={()=>setMuted(v=>!v)}>{muted?<IVolMute size={23}/>:<IVol size={23}/>}</button>{panels.episodes&&<button aria-label="选集" onClick={()=>setPanel("episodes")}><IList size={24}/></button>}<button aria-label="更多" onClick={()=>setPanel("more")}><IMore size={24}/></button></>}
@@ -2238,7 +2599,7 @@ index 3f69fc3..1360d0f 100644
                </header>}
              </section>
            );
-@@ -853,18 +922,21 @@ export default function Feed({media, position, active=true, preparing=false, err
+@@ -853,18 +926,21 @@ export default function Feed({media, position, active=true, preparing=false, err
        {/* 桌面控制条 */}
        {!preview && (isDesktop || (!fs && !clean)) && (
          <PlayerControls
@@ -2250,7 +2611,7 @@ index 3f69fc3..1360d0f 100644
 +          onSeekLeave={wake}
            seekKey={playKey}
 +          previewMedia={active && !err && media ? media : undefined}
-+          previewReady={!waiting && (previewReady || (paused && buffered.ahead>0))}
++          previewReady={previewReady}
            nextDisabled={!onNextEpisode}
            nextTitle="下一集"
            onToggle={() => videoRef.current?.toggle()}
@@ -2624,18 +2985,20 @@ index 30ae2d7..3addec0 100644
    </BrowseFrame>;
  }
 diff --git a/src/plugins/BrowsePages.tsx b/src/plugins/BrowsePages.tsx
-index 4cf907b..4c42293 100644
+index 4cf907b..4dc37d2 100644
 --- a/src/plugins/BrowsePages.tsx
 +++ b/src/plugins/BrowsePages.tsx
-@@ -1,9 +1,18 @@
+@@ -1,9 +1,19 @@
 +import {CategoryStrip} from './CategoryStrip'
 +import {extraCategories,localGroups,ruleFor,filtered as ruleItems} from '../plus/localRules'
 +import {useStore} from '../store'
 +import {rankHints,type Hint} from '../plus/discovery'
 +import {useOnlineHints} from '../plus/Suggestions'
++import {useFiltered} from '../plus/Cards'
 +import {visibleItems,useHideDrama} from '../plus/titleFilter'
  import { isMobile } from "../environment";
- import { useCallback, useEffect, useRef, useState } from "react";
+-import { useCallback, useEffect, useRef, useState } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  import { useHost } from "./HostContext";
  import { pluginError, type InstalledPlugin } from "./client";
  import { usePluginRequests } from "./usePluginRequests";
@@ -2646,7 +3009,7 @@ index 4cf907b..4c42293 100644
  import MediaCards, {MediaRow} from "./MediaCards";
  import type { OpenSection } from "./SectionPage";
  import { mergeSearch, type SearchHit } from "./searchModel";
-@@ -45,8 +54,9 @@ export function FilterControls({filters,values,change}:{filters:Filter[];values:
+@@ -45,8 +55,9 @@ export function FilterControls({filters,values,change}:{filters:Filter[];values:
    return <div className="hpp-filters browse-filters">{filters.map(f=><fieldset key={f.id}><legend>{f.label}</legend>{f.options.map(o=>{const checked=(values[f.id]||[]).includes(o.id);return <label key={o.id} className={checked?"is-checked":undefined}><input type={f.multiple?"checkbox":"radio"} name={`filter-${f.id}`} checked={checked} onChange={e=>change({...values,[f.id]:f.multiple?e.target.checked?[...(values[f.id]||[]),o.id]:(values[f.id]||[]).filter(id=>id!==o.id):[o.id]})}/>{o.label}</label>;})}<button type="button" aria-pressed={!values[f.id]?.length} onClick={()=>change({...values,[f.id]:[]})}>不限</button></fieldset>)}</div>;
  }
  export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:()=>void;openContent?:(kind:"live"|"articles"|"feed"|"recommendations",pluginId:string)=>void}) {
@@ -2657,7 +3020,7 @@ index 4cf907b..4c42293 100644
    const [editingSource, setEditingSource] = useState<{ id: string; name: string } | null>(null);
    const closeTagEditor = useCallback(() => setEditingSource(null), []);
    const tag = sourceTags.find(item => item.id === tagId);
-@@ -54,15 +64,25 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+@@ -54,15 +65,25 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
    const filtered = untagged
      ? available.filter(p => !sourceTags.some(item => item.sourceIds.includes(p.meta.id)))
      : tag ? available.filter(p => tag.sourceIds.includes(p.meta.id)) : available;
@@ -2690,7 +3053,7 @@ index 4cf907b..4c42293 100644
      {current && <div className="source-tag-category-actions">
        {openContent && <nav className="hpp-content-entries" aria-label="其他内容">{([['recommendations','home.getSections','推荐分区'],['live','live.resolve','直播'],['articles','articles.list','图文'],['feed','feed.list','信息流']] as const).filter(([,method])=>current.methods.includes(method)).map(([kind,,label])=><button key={kind} aria-label={label+" · "+current.meta.name} onClick={()=>openContent(kind,current.meta.id)}><span className="category-entry-icon"><IGrid size={18}/></span><span><strong>{label}</strong><small>{current.meta.name}</small></span><IChevR size={16}/></button>)}</nav>}
        <button className="source-tag-category-edit" type="button" onClick={() => setEditingSource(current.meta)}>设置标签</button>
-@@ -72,67 +92,61 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
+@@ -72,68 +93,70 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
    {editingSource && <SourceTagAssignmentDialog source={editingSource} close={closeTagEditor} />}
    </div>;
  }
@@ -2724,8 +3087,7 @@ index 4cf907b..4c42293 100644
 +  const [recent,remember]=useState<Category[]>([])
 +  useEffect(()=>{
 +    if(selected)remember(old=>[selected,...old.filter(c=>c.id!==selected.id)].slice(0,3))
-+    const timer=setTimeout(()=>remember(selected?[selected]:[]),180000)
-+    return()=>clearTimeout(timer)
++
 +  },[selected])
 +  const cached=selected?[selected,...recent.filter(c=>c.id!==selected.id)].slice(0,3):recent
 +  const content=<>
@@ -2760,13 +3122,22 @@ index 4cf907b..4c42293 100644
 +  const list=usePagedPlugin<MediaItem>({plugin:p,method:rule?"search.search":"catalog.list",args:rule?{query:rule.query}:{categoryId:category,filters:values,sort:sort||undefined},enabled:!!category});
 +  useEffect(()=>{let live=true;const cached=categoryTrees.get(p.meta.id);const load=cached?.revision===p.revision?Promise.resolve(cached.tree):metadata<Category[]>("call",{id:p.meta.id,method:"catalog.getCategories",args:{}});void load.then(r=>{if(live){categoryTrees.set(p.meta.id,{revision:p.revision,tree:r});setTree([...r,...extraCategories(p.meta.id)]);const selected=r.find(c=>c.id===initialCategory);setCategory(selected?.children?.[0]?.id||initialCategory||r[0]?.children?.[0]?.id||r[0]?.id||"");}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[p.meta.id,p.revision,metadata]);
 +  useEffect(()=>{let live=true;setValues({});setSort("");const c=tree.flatMap(c=>[c,...c.children||[]]).find(c=>c.id===category);setFilters(c?.filters||[]);setSorts(c?.sorts||[]);if(!rule&&category&&p.methods.includes("catalog.getFilters"))void metadata<{filters?:Filter[];sorts?:FilterOption[]}>("call",{id:p.meta.id,method:"catalog.getFilters",args:{categoryId:category}}).then(r=>{if(live){setFilters(r.filters||[]);setSorts(r.sorts||[]);}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[category]);
-+  return <><div className="hpp-category-tree">{tree.map(c=><div key={c.id}><button aria-pressed={category===c.id} className={category===c.id?"selected":""} onClick={()=>setCategory(c.id)}>{c.label}</button>{c.children?.map(child=><button key={child.id} aria-pressed={category===child.id} className={category===child.id?"selected":""} onClick={()=>setCategory(child.id)}>{child.label}</button>)}</div>)}</div><FilterControls filters={filters} values={values} change={setValues}/>{!!sorts.length&&<label>排序 <select aria-label="分类排序" value={sort} onChange={e=>setSort(e.target.value)}><option value="">默认</option>{sorts.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>}<Notice error={error||list.error||list.warning}/>{list.error&&<button onClick={list.retry}>重试分类</button>}{list.busy&&!list.page?<div className="hpp-skeleton"/>:<MediaCards filter onLimit={limitPages} key={category} pluginId={p.meta.id} items={ruleItems(list.page?.items||[],rule)} open={i=>open(p.meta.id,i.id)}/>}<PageLoadMore ahead auto={!limited} next={list.page?.next} busy={list.busy} error={list.error} more={list.more}/></>;
++  return <><div className="hpp-category-tree">{tree.map(c=><div key={c.id}><button aria-pressed={category===c.id} className={category===c.id?"selected":""} onClick={()=>setCategory(c.children?.[0]?.id||c.id)}>{c.label}</button>{c.children?.map(child=><button key={child.id} aria-pressed={category===child.id} className={category===child.id?"selected":""} onClick={()=>setCategory(child.id)}>{child.label}</button>)}</div>)}</div><FilterControls filters={filters} values={values} change={setValues}/>{!!sorts.length&&<label>排序 <select aria-label="分类排序" value={sort} onChange={e=>setSort(e.target.value)}><option value="">默认</option>{sorts.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>}<Notice error={error||list.error||list.warning}/>{list.error&&<button onClick={list.retry}>重试分类</button>}{list.busy&&!list.page?<div className="hpp-skeleton"/>:<MediaCards filter onLimit={limitPages} key={category} pluginId={p.meta.id} items={ruleItems(list.page?.items||[],rule)} open={i=>open(p.meta.id,i.id)}/>}<PageLoadMore ahead auto={!limited} next={list.page?.next} busy={list.busy} error={list.error} more={list.more}/></>;
  }
  type SearchFailure = { message: string; cursor?: string };
  
  export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
 -  const {sources,prefs}=useHost(),request=usePluginRequests(),metadata=usePluginRequests(),suggestRequest=usePluginRequests(),[query,setQuery]=useState(""),[submitted,setSubmitted]=useState(""),[pages,setPages]=useState<Record<string,Page<MediaItem>>>({}),[errors,setErrors]=useState<Record<string,SearchFailure>>({}),[busy,setBusy]=useState<Record<string,boolean>>({}),[tab,setTab]=useState("all"),[choice,setChoice]=useState<SearchHit[]|null>(null),[suggest,setSuggest]=useState<string[]>([]),[trending,setTrending]=useState<Record<string,string[]>>({}),[filters,setFilters]=useState<Filter[]>([]),[values,setValues]=useState<Record<string,string[]>>({}),epoch=useRef(0);
 +  const {sources,prefs}=useHost(),request=usePluginRequests(),metadata=usePluginRequests(),[query,setQuery]=useState(""),[submitted,setSubmitted]=useState(""),[pages,setPages]=useState<Record<string,Page<MediaItem>>>({}),[errors,setErrors]=useState<Record<string,SearchFailure>>({}),[busy,setBusy]=useState<Record<string,boolean>>({}),[tab,setTab]=useState("all"),[choice,setChoice]=useState<SearchHit[]|null>(null),[focused,focus]=useState(false),[marked,mark]=useState(-1),[composing,compose]=useState(false),[trending,setTrending]=useState<Record<string,string[]>>({}),[filters,setFilters]=useState<Filter[]>([]),[values,setValues]=useState<Record<string,string[]>>({}),epoch=useRef(0);
++  const [pendingFirst,pending]=useState(0)
++  const staged=useRef(new Map<string,Page<MediaItem>>()),flushTimer=useRef(0),first=useRef(true)
++  const arrival=useRef(new WeakMap<MediaItem,number>()),sequence=useRef(0)
++  const resetPages=()=>{
++    arrival.current=new WeakMap();sequence.current=0
++    clearTimeout(flushTimer.current);flushTimer.current=0;staged.current.clear();first.current=true
++    setPages({});pending(0)
++  }
++  useEffect(()=>()=>clearTimeout(flushTimer.current),[])
    const locks=useRef(new Map<string,number>()), consumed=useRef(new Map<string,Set<string>>()), searchFilters=useRef<Record<string,string[]>>({});
    const [warnings,setWarnings]=useState<Record<string,string>>({});
    const [viewMode,setViewMode]=useState<"grid"|"detail">("grid");
@@ -2778,22 +3149,60 @@ index 4cf907b..4c42293 100644
 +  useEffect(()=>{try{localStorage.setItem(historyKey,JSON.stringify(history));}catch{/* Search remains usable if storage is unavailable. */}},[history]);
    useEffect(()=>{if(!/Android|iPhone|iPad/i.test(navigator.userAgent))inputRef.current?.focus();},[]);
  
-   const available=sources.filter(p=>p.methods.includes("search.search")),chosen=prefs.searchMode==="all"?available:prefs.searchIds.flatMap(id=>available.find(p=>p.meta.id===id)||[]).slice(0,prefs.searchMode==="single"?1:undefined),ids=chosen.map(p=>p.meta.id+p.revision).join("|");
+-  const available=sources.filter(p=>p.methods.includes("search.search")),chosen=prefs.searchMode==="all"?available:prefs.searchIds.flatMap(id=>available.find(p=>p.meta.id===id)||[]).slice(0,prefs.searchMode==="single"?1:undefined),ids=chosen.map(p=>p.meta.id+p.revision).join("|");
++  const available=sources.filter(p=>p.methods.includes("search.search")),chosen=prefs.searchMode==="all"?available:prefs.searchIds.flatMap(id=>available.find(p=>p.meta.id===id)||[]).slice(0,prefs.searchMode==="single"?1:undefined),ids=chosen.map(p=>p.meta.id+p.revision).sort().join("|");
    useEffect(()=>{let live=true;setTrending({});for(const p of chosen)if(p.methods.includes("search.trending"))void metadata<string[]>("call",{id:p.meta.id,method:"search.trending",args:{}}).then(r=>{if(live)setTrending(old=>({...old,[p.meta.id]:r}));}).catch(()=>{});return()=>{live=false;};},[ids]);
    useEffect(()=>{let live=true;setFilters([]);setValues({});const p=prefs.searchMode==="single"?chosen[0]:undefined;if(p?.methods.includes("search.getFilters"))void metadata<Filter[]>("call",{id:p.meta.id,method:"search.getFilters",args:{}}).then(r=>{if(live)setFilters(r);}).catch(()=>{});return()=>{live=false;};},[ids,prefs.searchMode]);
 -  useEffect(()=>{let live=true;setSuggest([]);const p=prefs.searchMode==="single"?chosen[0]:undefined;const timer=window.setTimeout(()=>{if(query.trim()&&p?.methods.includes("search.suggest"))void suggestRequest<string[]>("call",{id:p.meta.id,method:"search.suggest",args:{query}}).then(r=>{if(live)setSuggest(r);}).catch(()=>{});},300);return()=>{live=false;clearTimeout(timer);suggestRequest.cancelAll();};},[query,ids,prefs.searchMode]);
+-  useEffect(()=>{request.cancelAll();epoch.current++;setPages({});setErrors({});setBusy({});setSubmitted("");setTab(prefs.searchMode==="all"?"all":chosen[0]?.meta.id||"");return()=>{epoch.current++;request.cancelAll();};},[ids,prefs.searchMode]);
 +
-   useEffect(()=>{request.cancelAll();epoch.current++;setPages({});setErrors({});setBusy({});setSubmitted("");setTab(prefs.searchMode==="all"?"all":chosen[0]?.meta.id||"");return()=>{epoch.current++;request.cancelAll();};},[ids,prefs.searchMode]);
++  useEffect(()=>{request.cancelAll();epoch.current++;resetPages();setErrors({});setBusy({});setSubmitted("");setTab(prefs.searchMode==="all"?"all":chosen[0]?.meta.id||"");return()=>{epoch.current++;request.cancelAll();};},[ids,prefs.searchMode]);
    const aggregate = prefs.searchMode !== "single";
    const load=async(p:InstalledPlugin,q:string,n:number,cursor?:string)=>{
-@@ -169,9 +183,26 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+     if(n!==epoch.current||locks.current.get(p.meta.id)===n||cursor!==undefined&&consumed.current.get(p.meta.id)?.has(cursor))return;
+@@ -150,10 +173,23 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+       const r=await request<Page<MediaItem>>("call",{id:p.meta.id,method:"search.search",args:{query:q,filters:searchFilters.current,cursor,limit:40}});
+       if(n!==epoch.current)return;
+       if (aggregate) setErrors(clearFailure);
++      for(const item of r.items)if(!arrival.current.has(item))arrival.current.set(item,sequence.current++)
+       const seen=cursor===undefined?new Set<string>():consumed.current.get(p.meta.id)||new Set<string>();
+       if(cursor!==undefined)seen.add(cursor);consumed.current.set(p.meta.id,seen);
+       const repeated=!!r.next&&seen.has(r.next);
+       setWarnings(old=>({...old,[p.meta.id]:repeated?"来源返回了重复分页游标，已停止继续加载。":""}));
++      if(!first.current&&cursor===undefined&&aggregate){
++        staged.current.set(p.meta.id,{...r,items:[...new Map(r.items.map(item=>[item.id,item])).values()]})
++        if(!flushTimer.current)flushTimer.current=window.setTimeout(()=>{
++          flushTimer.current=0
++          if(n!==epoch.current)return
++          const batch=Object.fromEntries(staged.current)
++          staged.current.clear()
++          setPages(old=>({...old,...batch}))
++        },120)
++        return
++      }
++      first.current=false
+       setPages(old=>{
+         const previous=cursor===undefined?[]:old[p.meta.id]?.items||[],ids=new Set(previous.map(i=>i.id));
+         return {...old,[p.meta.id]:{...r,next:repeated?null:r.next,items:[...previous,...r.items.filter(i=>{if(ids.has(i.id))return false;ids.add(i.id);return true;})]}};
+@@ -169,10 +205,47 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
      }
      finally{if(locks.current.get(p.meta.id)===n)locks.current.delete(p.meta.id);if(n===epoch.current)setBusy(old=>({...old,[p.meta.id]:false}));}
    };
 -  const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();searchFilters.current=values;setSubmitted(q);setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);for(const p of chosen)void load(p,q,n);};
-+  const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();searchFilters.current=values;setSubmitted(q);setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);mark(-1);for(const p of chosen)void load(p,q,n);};
++  const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();searchFilters.current=values;setSubmitted(q);resetPages();setErrors({});setWarnings({});setBusy({});setChoice(null);mark(-1)
++    const queue=chosen.slice()
++    pending(queue.length)
++    const worker=async()=>{
++      while(queue.length&&epoch.current===n){
++        await load(queue.shift()!,q,n)
++        if(epoch.current===n)pending(left=>Math.max(0,left-1))
++      }
++    }
++    for(let i=0;i<Math.min(4,chosen.length);i++)void worker()
++  };
    useEffect(()=>{if(submitted)search(submitted);},[JSON.stringify(values)]);
 -  const hits=chosen.flatMap(p=>(pages[p.meta.id]?.items||[]).map(item=>({pluginId:p.meta.id,item}))),groups=mergeSearch(hits);
+-  const visibleGroups=tab==="all"?groups:hits.filter(h=>h.pluginId===tab).map(h=>[h]);
 +  const hide=useHideDrama()
 +  const app=useStore()
 +  const visible=app.tab==='search'&&!app.stack.length&&!plus.panel
@@ -2811,16 +3220,29 @@ index 4cf907b..4c42293 100644
 +  }
 +  const hints=visible&&focused&&!composing&&query!==submitted?rankHints(query,[...local,...online],hide):[]
 +  const chooseHint=(text:string)=>{focus(false);inputRef.current?.blur();search(text)}
-+  const hits=chosen.flatMap(p=>visibleItems(pages[p.meta.id]?.items||[],hide).map(item=>({pluginId:p.meta.id,item}))),groups=mergeSearch(hits);
-   const visibleGroups=tab==="all"?groups:hits.filter(h=>h.pluginId===tab).map(h=>[h]);
++  const grouped=useMemo(()=>{
++    const hits=Object.keys(pages).filter(id=>chosen.some(p=>p.meta.id===id)&&(tab==="all"||id===tab))
++     .flatMap(pluginId=>visibleItems(pages[pluginId].items,hide).map(item=>({pluginId,item})))
++    if(tab==="all")hits.sort((a,b)=>(arrival.current.get(a.item)??0)-(arrival.current.get(b.item)??0))
++    const raw=tab==="all"?mergeSearch(hits):hits.map(h=>[h])
++    return new Map(raw.map(g=>[(g.find(h=>h.item.cover)||g[0]).item,g]))
++  },[pages,tab,ids,hide])
++  const [limited,limit]=useState(false)
++  const representatives=useMemo(()=>Array.from(grouped.keys()),[grouped])
++  const {filtered,bar}=useFiltered(representatives,!!submitted&&plus.options.filter!==false,limit)
++  const visibleGroups=filtered.map(item=>grouped.get(item)!)
++
    const activeSources=tab==="all"?chosen:chosen.filter(p=>p.meta.id===tab);
    const failedSources = aggregate ? chosen.filter(p => errors[p.meta.id]) : [];
-@@ -182,14 +213,25 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+   const visibleFailures = tab === "all" ? failedSources : failedSources.filter(p => p.meta.id === tab);
+@@ -181,15 +254,26 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+   const failureLabels = [];
    if (searchFailureCount) failureLabels.push(`${searchFailureCount} 个来源搜索失败`);
    if (pageFailureCount) failureLabels.push(`${pageFailureCount} 个来源加载下一页失败`);
-   const loading=activeSources.some(p=>busy[p.meta.id]);
+-  const loading=activeSources.some(p=>busy[p.meta.id]);
 -  const clear=()=>{request.cancelAll();suggestRequest.cancelAll();epoch.current++;setQuery("");setSubmitted("");setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);inputRef.current?.focus();};
-+  const clear=()=>{request.cancelAll();epoch.current++;setQuery("");setSubmitted("");setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);mark(-1);inputRef.current?.focus();};
++  const loading=pendingFirst>0||staged.current.size>0||activeSources.some(p=>busy[p.meta.id]);
++  const clear=()=>{request.cancelAll();epoch.current++;setQuery("");setSubmitted("");resetPages();setErrors({});setWarnings({});setBusy({});setChoice(null);mark(-1);inputRef.current?.focus();};
    const openGroup=(group:SearchHit[])=>group.length>1?setChoice(group):open(group[0].pluginId,group[0].item.id);
    return <div className={"refined-page refined-search legacy-search-page absolute inset-0 bg-bg flex flex-col"+(isMobile?" refined-mobile":"")}>
      <header className="refined-search-heading"><h1>聚合搜索</h1><span>{chosen.length} 个参与搜索的来源</span></header>
@@ -2844,7 +3266,7 @@ index 4cf907b..4c42293 100644
          {query&&<button type="button" aria-label="清除搜索" onClick={clear} className="w-5 h-5 rounded-full bg-s4 flex items-center justify-center text-mut pressable"><IClose size={11}/></button>}
          <button className="refined-search-submit" type="submit" disabled={!query.trim()||!chosen.length}>搜索片源</button>
        </form>
-@@ -199,7 +241,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+@@ -199,7 +283,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
      <div className="refined-search-scroll flex-1 min-h-0 scroll-y px-4 pb-6">
        <div className="sr-only" role="status" aria-atomic="true">{submitted && failureLabels.length ? `有 ${failureLabels.join("，")}` : ""}</div>
        <div className={`legacy-search-options refined-scope ${showScope?"is-open":""}`}><Scope kind="search" plugins={available}/><FilterControls filters={filters} values={values} change={setValues}/><button onClick={manage} className="text-primary text-xs pressable">管理插件</button></div>
@@ -2853,12 +3275,19 @@ index 4cf907b..4c42293 100644
        {!submitted?<div className="refined-search-idle"><div className="refined-search-recents">
          {!!history.length&&<section className="mt-1 a-rise" aria-label="搜索历史">
            <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-on">搜索历史</span><button onClick={()=>setHistory([])} className="text-[11px] text-dim pressable">清空</button></div>
-@@ -229,7 +271,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
-         {!visibleGroups.length&&(loading?<div className="flex justify-center py-12"><div className="w-8 h-8 spinner" aria-label="正在搜索"/></div>:<div className="py-12 text-center text-mut"><ISearch size={26} className="mx-auto mb-3"/><p className="text-sm">没有找到相关内容</p><p className="text-xs text-dim mt-2">换个关键词或片源试试</p></div>)}
+@@ -224,12 +308,13 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
+           </ul>}
+           {visibleFailures.length < failedSources.length && <p className="px-3 pb-3 text-mut">切换到「全部」查看其他失败来源。</p>}
+         </details>}
++        {!choice&&bar}
+         {choice?<div className="hpp-source-choice legacy-search-options"><div className="flex items-center justify-between mb-3"><h2 className="text-sm font-bold">选择内容来源</h2><button onClick={()=>setChoice(null)} className="text-primary text-xs">返回搜索</button></div>{choice.map(h=><button className="block w-full text-left p-3 mb-2 bg-s3 rounded-(--r-ctl) text-xs" key={h.pluginId+h.item.id} onClick={()=>open(h.pluginId,h.item.id)}>{sources.find(p=>p.meta.id===h.pluginId)?.meta.name} · {h.item.title}</button>)}</div>:
+           <SearchPosters viewMode={viewMode} groups={visibleGroups} names={Object.fromEntries(sources.map(p=>[p.meta.id,p.meta.name]))} open={openGroup}/>}
+-        {!visibleGroups.length&&(loading?<div className="flex justify-center py-12"><div className="w-8 h-8 spinner" aria-label="正在搜索"/></div>:<div className="py-12 text-center text-mut"><ISearch size={26} className="mx-auto mb-3"/><p className="text-sm">没有找到相关内容</p><p className="text-xs text-dim mt-2">换个关键词或片源试试</p></div>)}
++        {!visibleGroups.length&&!grouped.size&&(loading?<div className="flex justify-center py-12"><div className="w-8 h-8 spinner" aria-label="正在搜索"/></div>:<div className="py-12 text-center text-mut"><ISearch size={26} className="mx-auto mb-3"/><p className="text-sm">没有找到相关内容</p><p className="text-xs text-dim mt-2">换个关键词或片源试试</p></div>)}
          {activeSources.map(p => {
            const failure = errors[p.meta.id];
 -          return <section key={p.meta.id}><Notice error={(!aggregate&&failure?.message)||warnings[p.meta.id]||""}/>{!aggregate&&failure&&<button className="text-primary text-xs py-3" onClick={()=>void load(p,submitted,epoch.current,failure.cursor)}>重试搜索</button>}{pages[p.meta.id]?.next&&<PageLoadMore next={pages[p.meta.id].next} busy={!!busy[p.meta.id]} error={failure?.message||""} more={()=>void load(p,submitted,epoch.current,pages[p.meta.id].next||undefined)} label={`加载更多 · ${p.meta.name}`}/>}</section>;
-+          return <section key={p.meta.id}><Notice error={(!aggregate&&failure?.message)||warnings[p.meta.id]||""}/>{!aggregate&&failure&&<button className="text-primary text-xs py-3" onClick={()=>void load(p,submitted,epoch.current,failure.cursor)}>重试搜索</button>}{pages[p.meta.id]?.next&&<PageLoadMore ahead next={pages[p.meta.id].next} busy={!!busy[p.meta.id]} error={failure?.message||""} more={()=>load(p,submitted,epoch.current,pages[p.meta.id].next||undefined)} label={`加载更多 · ${p.meta.name}`}/>}</section>;
++          return <section key={p.meta.id}><Notice error={(!aggregate&&failure?.message)||warnings[p.meta.id]||""}/>{!aggregate&&failure&&<button className="text-primary text-xs py-3" onClick={()=>void load(p,submitted,epoch.current,failure.cursor)}>重试搜索</button>}{pages[p.meta.id]?.next&&<PageLoadMore ahead auto={!limited&&!pendingFirst} next={pages[p.meta.id].next} busy={!!busy[p.meta.id]} error={failure?.message||""} more={()=>load(p,submitted,epoch.current,pages[p.meta.id].next||undefined)} label={`加载更多 · ${p.meta.name}`}/>}</section>;
          })}
        </>}
      </div>
@@ -3062,17 +3491,18 @@ index 1088978..05ede66 100644
 +  return <Ctx.Provider value={{ watchMetadata, observeWatchMetadata, sourceTags, saveSourceTags, plugins, sources, library:visibleLibrary, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
  }
 diff --git a/src/plugins/LibraryPage.tsx b/src/plugins/LibraryPage.tsx
-index 76d74a4..c654d2f 100644
+index 76d74a4..8abe0b6 100644
 --- a/src/plugins/LibraryPage.tsx
 +++ b/src/plugins/LibraryPage.tsx
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,7 @@
++import {PosterMeta} from '../plus/PosterMeta'
 +import {SavedPoster} from '../plus/SavedPoster'
 +import {useStore} from '../store'
 +import {playedEntries,useHistoryPrefs} from '../plus/history'
  import { useEffect, useRef, useState } from "react";
  import { BrowseFrame, EmptySources, Notice, type OpenMedia } from "./BrowsePages";
  import { useHost, libraryKey, type LibraryEntry } from "./HostContext";
-@@ -11,26 +14,15 @@ import { pendingUpdates } from "./updateClient";
+@@ -11,26 +15,15 @@ import { pendingUpdates } from "./updateClient";
  import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
  
  export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
@@ -3103,7 +3533,7 @@ index 76d74a4..c654d2f 100644
    const checkUpdates = async () => {
      setBusy(true); setError(""); setNotice(""); let count = 0;
      try {
-@@ -51,23 +43,23 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
+@@ -51,23 +44,23 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
      } finally { setBusy(false); }
    };
    const accounts = host.sources.filter(p => p.methods.includes("auth.getProfile") || p.methods.includes("library.listMedia"));
@@ -3130,20 +3560,21 @@ index 76d74a4..c654d2f 100644
 -  const urls=useAssetUrls(entry.pluginId,plugin&&entry.item.cover?[entry.item.cover]:[]),progress=entry.lastProgress;
 -  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}>{selection&&<label className="history-selection"><input type="checkbox" aria-label={"选择历史 · "+entry.item.title} checked={selection.checked} disabled={selection.disabled} onChange={e=>selection.change(e.target.checked)}/>选择</label>}<button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{[...entry.item.title].slice(0,2).join("")}</span>}{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
 +  const progress=entry.lastProgress;
-+  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}><button data-poster="" className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster"><SavedPoster pluginId={entry.pluginId} mediaId={entry.mediaId} favorite={entry.favorite} cover={plugin?entry.item.cover:undefined} label={[...entry.item.title].slice(0,2).join("")}/>{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3 data-poster-title="">{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
++  return <article className={"hpp-local-entry"+(compact?" library-tracking-card":"")}><button data-poster="" className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster"><SavedPoster pluginId={entry.pluginId} mediaId={entry.mediaId} favorite={entry.favorite} cover={plugin?entry.item.cover:undefined} label={[...entry.item.title].slice(0,2).join("")}/><PosterMeta item={entry.item}/>{!compact&&<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>}{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3 data-poster-title="">{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p>{compact&&<button className="primary library-continue" disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}>{progress?"继续观看":"查看作品"}</button>}<details><summary aria-label={"管理作品 · "+entry.item.title}>•••</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
  }
  function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {
    const host = useHost(), request = usePluginRequests(), [expanded, setExpanded] = useState(false);
 diff --git a/src/plugins/MediaCards.tsx b/src/plugins/MediaCards.tsx
-index 5abaabd..fb39f72 100644
+index 5abaabd..d208f50 100644
 --- a/src/plugins/MediaCards.tsx
 +++ b/src/plugins/MediaCards.tsx
-@@ -1,3 +1,4 @@
+@@ -1,11 +1,16 @@
 +import {visibleItems,useHideDrama} from '../plus/titleFilter'
  import { WatchBadge, useObserveWatchCounts, useWorkWatchStatus } from "./WatchBadge";
  import type { WatchStatus } from "./watchStatus";
- import { IPlayF } from "../icons";
-@@ -5,7 +6,11 @@ import { useEffect, useState } from "react";
+-import { IPlayF } from "../icons";
++import {PosterMeta} from '../plus/PosterMeta'
+ import { useEffect, useState } from "react";
  import type { ImageRef, MediaItem } from "./protocol";
  import { pluginCommand, releaseMedia } from "./client";
  
@@ -3156,7 +3587,7 @@ index 5abaabd..fb39f72 100644
    const [urls,setUrls]=useState<string[]>([]);
    const encoded=JSON.stringify(assets);
    useEffect(()=>{
-@@ -21,22 +26,27 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
+@@ -21,41 +26,44 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
      return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
    },[pluginId,encoded]);return urls;
  }
@@ -3178,7 +3609,7 @@ index 5abaabd..fb39f72 100644
 +  return <>{bar}<div className={`hpp-cards ${landscape?"hpp-landscape":""}`}>{items.map((item,index)=>{
 +    const slot=(landscape?item.backdrop||item.cover:item.cover)?n++:-1
 +    const cover=urls[slot],retry=retryAt(slot)
-+    return <button data-poster="" {...middle(pluginId,item)} className="hpp-media-card" key={item.id} onClick={()=>open(item)}><div className="hpp-poster"><Action id={pluginId} item={item}/>{cover||retry?<RecoverableCover key={cover} src={cover} reload={retry}/>:<span>{[...item.title].slice(0,2).join("")}</span>}{item.badge&&<small>{item.badge}</small>}<WatchBadge status={watchStatus(pluginId, item)}/></div><strong data-poster-title="">{item.title}</strong><p><Stamp item={item}/>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
++    return <button data-poster="" {...middle(pluginId,item)} className="hpp-media-card" key={item.id} onClick={()=>open(item)}><div className="hpp-poster"><Action id={pluginId} item={item}/>{cover||retry?<RecoverableCover key={cover} src={cover} reload={retry}/>:<span>{[...item.title].slice(0,2).join("")}</span>}<PosterMeta item={item}/><WatchBadge status={watchStatus(pluginId, item)}/></div><strong data-poster-title="">{item.title}</strong><p><Stamp item={item} showDate={false}/>{item.badge&&!/^(?:\d{3,4}p?|[48]K|U?HD|FHD|SD|高清|超清|标清)$/i.test(item.badge)&&<span>{item.badge} · </span>}{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
 +  })}</div></>;
  }
  
@@ -3191,11 +3622,12 @@ index 5abaabd..fb39f72 100644
 -        {cover ? <img src={cover} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
 +        {pluginId&&<Action id={pluginId} item={v}/>}{cover||retry ? <RecoverableCover key={cover} reload={retry} src={cover} className="absolute inset-0 w-full h-full object-cover"/> : <span className="absolute inset-0 grid place-items-center text-mut">{[...v.title].slice(0,2).join("")}</span>}
          <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/75 to-transparent" />
-         <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold brand-grad">
-           {v.badge || (v.status === "finished" ? "完结" : v.episodeCount ? `${v.episodeCount}集` : v.type || "")}
-@@ -44,18 +54,19 @@ export function RowCard({ v, onOpen, cover, status }: { v: MediaItem; onOpen: ()
+-        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8.5px] font-bold brand-grad">
+-          {v.badge || (v.status === "finished" ? "完结" : v.episodeCount ? `${v.episodeCount}集` : v.type || "")}
+-        </span>
++        <PosterMeta item={v}/>
          <WatchBadge status={status}/>
-         <span className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 text-[9px] font-semibold text-white/90 tsh"><IPlayF size={9} />{v.stats?.plays ?? ""}</span>
+-        <span className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 text-[9px] font-semibold text-white/90 tsh"><IPlayF size={9} />{v.stats?.plays ?? ""}</span>
        </div>
 -      <div className="mt-1.5 text-[11.5px] font-medium text-on clamp-1 leading-tight">{v.title}</div>
 +      <div data-poster-title="" className="mt-1.5 text-[11.5px] font-medium text-on clamp-1 leading-tight">{v.title}</div>
@@ -3755,14 +4187,16 @@ index 8fa43a7..7fa79af 100644
        {detail && <div className="hg-detail-secondary"><button aria-pressed={!!entry?.tracking} onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking ? "已追更" : "追更这部作品"}</button><details><summary>更多作品信息</summary><MediaInteractions plugin={plugin} detail={detail}/><button onClick={manage}>管理此片源</button></details></div>}
      </MediaDetailSheet>}
 diff --git a/src/plugins/SearchPosters.tsx b/src/plugins/SearchPosters.tsx
-index 8a95893..79f0d2f 100644
+index 8a95893..55d9698 100644
 --- a/src/plugins/SearchPosters.tsx
 +++ b/src/plugins/SearchPosters.tsx
-@@ -1,49 +1,37 @@
+@@ -1,49 +1,36 @@
  import { WatchBadge, useObserveWatchCounts, useWorkWatchStatus } from "./WatchBadge";
 -import { useEffect, useRef, useState } from "react";
- import { IHeartF, IPlayF } from "../icons";
+-import { IHeartF, IPlayF } from "../icons";
 -import { useAssetUrls } from "./MediaCards";
++import {PosterMeta} from '../plus/PosterMeta'
++import { IHeartF } from "../icons";
 +import { usePosterBatch } from "./MediaCards";
 +import { Action, RecoverableCover } from "../plus/Cards";
  import type { SearchHit } from "./searchModel";
@@ -3797,7 +4231,7 @@ index 8a95893..79f0d2f 100644
 -    const cover = v.cover ? urls[imageIndex++] : undefined;
 +    const slot=v.cover?imageIndex++:-1,cover=urls[slot],retry=retryAt(slot);
      const badge = v.badge || (v.status === "finished" ? "已完结" : v.episodeCount ? `更新至${v.episodeCount}集` : "");
-     const plays = v.stats?.plays ?? v.stats?.hot;
+-    const plays = v.stats?.plays ?? v.stats?.hot;
      const sources = new Set(group.map(h => h.pluginId)).size;
 -    return <button key={v.id} onClick={() => open(group)} style={{ order: index }}
 +    return <button data-poster="" {...middle(pluginId,v)} key={v.id} onClick={() => open(group)} style={{ order: index }}
@@ -3808,8 +4242,9 @@ index 8a95893..79f0d2f 100644
 +      <Action id={pluginId} item={v}/>
        <WatchBadge status={status}/>
  
-       {badge && <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-bold brand-grad elev-1">{badge}</span>}
-       {plays !== undefined && <span className="absolute top-1.5 right-1.5 flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/45 backdrop-blur-sm text-[9px] font-semibold text-white/90"><IPlayF size={9}/>{count(plays)}</span>}
+-      {badge && <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-bold brand-grad elev-1">{badge}</span>}
+-      {plays !== undefined && <span className="absolute top-1.5 right-1.5 flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/45 backdrop-blur-sm text-[9px] font-semibold text-white/90"><IPlayF size={9}/>{count(plays)}</span>}
++      <PosterMeta item={v}/>
        </div>
        <div className="px-1 pb-2 pt-1.5">
 -        <div className="text-[13px] font-semibold text-on leading-snug clamp-2">{v.title}</div>
@@ -3817,7 +4252,14 @@ index 8a95893..79f0d2f 100644
          {(v.year || v.tags?.length) && <p className="search-result-meta">{[v.year, ...(v.tags || []).slice(0, 3)].filter(Boolean).join(" · ")}</p>}
          <div className="flex items-center justify-between gap-1 mt-1">
            <span className="text-[11px] text-mut truncate">{v.author?.name || name}{sources > 1 ? ` · ${sources} 个来源` : ""}</span>
-@@ -64,3 +52,5 @@ export default function SearchPosters({ groups, names, open, viewMode = "grid" }
+@@ -60,7 +47,11 @@ export default function SearchPosters({ groups, names, open, viewMode = "grid" }
+   const batches = new Map<string, Poster[]>();
+   groups.forEach((group, index) => {
+     const hit = group.find(h => h.item.cover) || group[0];
+-    batches.set(hit.pluginId, [...batches.get(hit.pluginId) || [], { hit, group, index }]);
++    const batch=batches.get(hit.pluginId)??[];
++    batch.push({hit,group,index});
++    batches.set(hit.pluginId,batch);
    });
    return <div className={`legacy-search-grid refined-results-${viewMode}`}>{[...batches].map(([pluginId, posters]) => <SourcePosters key={pluginId} pluginId={pluginId} posters={posters} name={names[pluginId]} open={open}/>)}</div>;
  }
@@ -3874,6 +4316,26 @@ index 380c685..a1fa880 100644
 +export const holdMedia=leases.hold
 +export function releaseMedia(id:string){leases.release(id)}
 +function sendRelease(sessionId: string) { void pluginCommand("media.release", { sessionId }).then(() => window.dispatchEvent(new Event("hpp.playback.idle"))).catch(() => {}); }
+diff --git a/src/plugins/searchModel.ts b/src/plugins/searchModel.ts
+index 475eb88..8d19140 100644
+--- a/src/plugins/searchModel.ts
++++ b/src/plugins/searchModel.ts
+@@ -3,9 +3,13 @@ export interface SearchHit { pluginId: string; item: MediaItem }
+ export function normalizedTitle(title: string) { return title.normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "").toLowerCase(); }
+ export function mergeSearch(hits: SearchHit[]) {
+   const groups: SearchHit[][]=[];
++  const byTitle=new Map<string,SearchHit[][]>();
+   for(const hit of hits){
+     const title=normalizedTitle(hit.item.title);
+-    const group=groups.find(g=>normalizedTitle(g[0].item.title)===title&&g.every(h=>(h.item.year===undefined||hit.item.year===undefined||h.item.year===hit.item.year)&&(h.item.type===undefined||hit.item.type===undefined||h.item.type===hit.item.type)));
+-    if(group) {if(!group.some(h=>h.pluginId===hit.pluginId&&h.item.id===hit.item.id))group.push(hit);}else groups.push([hit]);
++    const bucket=byTitle.get(title)??[];
++    const group=bucket.find(g=>g.every(h=>(h.item.year===undefined||hit.item.year===undefined||h.item.year===hit.item.year)&&(h.item.type===undefined||hit.item.type===undefined||h.item.type===hit.item.type)));
++    if(group) {if(!group.some(h=>h.pluginId===hit.pluginId&&h.item.id===hit.item.id))group.push(hit);}else {
++      const created=[hit];groups.push(created);bucket.push(created);byTitle.set(title,bucket);
++    }
+   }return groups;
+ }
 diff --git a/src/plugins/source-tags.css b/src/plugins/source-tags.css
 index ec0ef55..7daa3da 100644
 --- a/src/plugins/source-tags.css
@@ -3913,11 +4375,23 @@ index 0d8d0b8..11ae294 100644
 +export const pendingUpdates = (state: UpdateState) => state.items.filter(item => !state.paused?.includes(item.id) && ["available", "deferred"].includes(item.status));
  export async function tickPluginUpdates() { return pluginCommand<UpdateState>("updates.tick", { requestId: crypto.randomUUID() }); }
 diff --git a/src/plugins/usePagedPlugin.tsx b/src/plugins/usePagedPlugin.tsx
-index 270d637..241a5e5 100644
+index 270d637..8b1cd35 100644
 --- a/src/plugins/usePagedPlugin.tsx
 +++ b/src/plugins/usePagedPlugin.tsx
-@@ -38,17 +38,101 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args
-   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };
+@@ -25,6 +25,7 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args
+       const items = [...oldItems, ...result.items.filter(item => { if (ids.has(item.id)) return false; ids.add(item.id); return true; })];
+       const repeated = result.next !== undefined && result.next !== null && consumed.current.has(result.next);
+       if (repeated) setWarning("来源返回了重复分页游标，已停止继续加载。");
++      else if(cursor!==undefined&&items.length===oldItems.length)setWarning(result.next?"这一页没有新增内容，可继续加载下一页。":"这一页没有新增内容，已到最后一页。");
+       current.current = { ...result, items, next: repeated ? null : result.next }; setPage(current.current);
+     } catch (e) { if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
+     finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
+@@ -35,20 +36,104 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args
+     if (enabled) void load();
+     return () => { epoch.current++; lock.current = false; request.cancelAll(); };
+   }, [key, request]);
+-  return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };
++  return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => current.current?.next ? load(current.current.next) : undefined };
  }
  
 -export function PageLoadMore({ next, busy, error, more, label = "加载更多", auto = true }: {
@@ -4028,10 +4502,10 @@ index 270d637..241a5e5 100644
  }
 diff --git a/src/plus/Cards.tsx b/src/plus/Cards.tsx
 new file mode 100644
-index 0000000..f6778fc
+index 0000000..7bc496a
 --- /dev/null
 +++ b/src/plus/Cards.tsx
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,117 @@
 +import {PosterRetry} from './PosterRetry'
 +import {visibleItems,useHideDrama} from '../plus/titleFilter'
 +import {Slot} from './Widgets'
@@ -4113,9 +4587,9 @@ index 0000000..f6778fc
 + {data.lists.map((l,i)=><span key={i} onClick={()=>enqueue(e,false,i)}>加入 {l.name}</span>)}</span>}
 + </span>
 +}
-+export function Stamp({item}:{item:MediaItem}){
++export function Stamp({item,showDate=true}:{item:MediaItem;showDate?:boolean}){
 + const {options,registry}=usePlus(),d=present(item.publishedAt,Date.now(),parameter(registry,'dates'))
-+ return <><Slot kind="badge">{m=>renderRule(m,item.durationSec)?<span className="p-date">{m.name} · </span>:null}</Slot><Slot kind="fresh">{m=>present(item.publishedAt,Date.now(),m.value).fresh?<span className="p-date">{m.name} · </span>:null}</Slot>{options.dates!==false&&d.text?<span className="p-date" title={d.title}>{d.fresh?'NEW · ':''}{d.text}</span>:null}</>
++ return <><Slot kind="badge">{m=>renderRule(m,item.durationSec)?<span className="p-date">{m.name} · </span>:null}</Slot><Slot kind="fresh">{m=>present(item.publishedAt,Date.now(),m.value).fresh?<span className="p-date">{m.name} · </span>:null}</Slot>{showDate&&options.dates!==false&&d.text?<span className="p-date" title={d.title}>{d.fresh?'NEW · ':''}{d.text}</span>:null}</>
 +}
 +export function useFiltered(input:MediaItem[],enabled:boolean,onLimit?:(limit:boolean)=>void){
 + const hide=useHideDrama(),items=useMemo(()=>visibleItems(input,hide),[input,hide])
@@ -4135,7 +4609,7 @@ index 0000000..f6778fc
 + const filtered=useMemo(()=>{
 + if(!enabled||!(preset||when||length||order))return items
 + const out=items.filter(v=>(!preset||(v.durationSec||0)>=preset*60)&&(when===5?(!from&&!until||date(v)>0&&date(v)>=start&&date(v)<=end):!when||date(v)>=min)&&(!length||((v.durationSec||0)>0&&length===[300,900,minutes*60,Infinity].findIndex(s=>v.durationSec!<s)+1)))
-+ if(order)out.sort((a,b)=>order===1?date(b)-date(a):order===2?(b.durationSec||0)-(a.durationSec||0):(a.durationSec||Infinity)-(b.durationSec||Infinity))
++ if(order)out.sort((a,b)=>order===4?(b.stats?.plays??-1)-(a.stats?.plays??-1):order===1?date(b)-date(a):order===2?(b.durationSec||0)-(a.durationSec||0):(a.durationSec||Infinity)-(b.durationSec||Infinity))
 + return out
 + },[items,enabled,when,length,order,minutes,preset,from,until])
 + const bar=enabled?<div className="p-filter">{select(['全部日期','今天','近7天','近30天','近一年','自定义日期'],when,W)}
@@ -4144,7 +4618,9 @@ index 0000000..f6778fc
 + <input type="date" aria-label="结束日期" value={until} onChange={e=>U(e.target.value)}/>
 + <button className="ps-reset" onClick={()=>{F('');U('');W(0)}}>清除日期</button>
 + {invalid&&<span role="alert">开始日期不能晚于结束日期</span>}
-+ </>}{select(['全部时长','不足5分钟','5至15分钟','15至'+minutes+'分钟',minutes+'分钟以上'],length,L)}{select(['默认顺序','最新发布','长到短','短到长'],order,O)}<Slot kind="preset">{m=><button type="button" aria-pressed={quick===m.id} onClick={()=>Q(quick===m.id?'':m.id)}>{m.name}</button>}</Slot>已加载 {filtered.length} / {items.length}</div>:null
++ </>}{select(['全部时长','不足5分钟','5至15分钟','15至'+minutes+'分钟',minutes+'分钟以上'],length,L)}{select(['默认顺序','最新发布','长到短','短到长','播放量从高到低'],order,O)}<Slot kind="preset">{m=><button type="button" aria-pressed={quick===m.id} onClick={()=>Q(quick===m.id?'':m.id)}>{m.name}</button>}</Slot><span aria-live="polite">已加载 {items.length} 条 · 符合 {filtered.length} 条{when>0&&items.some(i=>!date(i))?' · '+items.filter(i=>!date(i)).length+' 条缺少日期':''}</span>
++ {items.length>0&&!filtered.length&&!invalid&&<span>当前条件下暂无匹配项</span>}
++ {!!(when||length||order||preset)&&<button className="ps-reset" onClick={()=>{W(0);L(0);O(0);Q('');F('');U('')}}>重置筛选</button>}</div>:null
 + return {filtered,bar}
 +}
 diff --git a/src/plus/Dock.tsx b/src/plus/Dock.tsx
@@ -4224,22 +4700,47 @@ index 0000000..46b9c55
 +}
 diff --git a/src/plus/DownloadPage.tsx b/src/plus/DownloadPage.tsx
 new file mode 100644
-index 0000000..fa2892e
+index 0000000..1cc6c48
 --- /dev/null
 +++ b/src/plus/DownloadPage.tsx
-@@ -0,0 +1,26 @@
-+import {useState} from 'react'
+@@ -0,0 +1,51 @@
++import {useEffect,useRef,useState} from 'react'
++import {invoke} from '@tauri-apps/api/core'
 +import {useJobs,pending,folder,cancel,pause,resume,clearFinished} from './downloads'
 +
 +const size=(n:number)=>n<1024*1024?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB'
 +export function Downloads(){
 + const jobs=useJobs(),[message,say]=useState('')
++ const [dir,setDir]=useState<string|null>(null),[choosing,setChoosing]=useState(false)
++ const revision=useRef(0)
++ useEffect(()=>{
++  const request=++revision.current
++  void invoke<string|null>('plus_download_dir',{change:false}).then(value=>{
++   if(request===revision.current)setDir(value)
++  },error=>{if(request===revision.current)say(String(error))})
++  return ()=>{revision.current++}
++ },[jobs.length])
++ async function changeDir(){
++  setChoosing(true)
++  say('')
++  try{
++   const value=await invoke<string|null>('plus_download_dir',{change:true})
++   if(value){revision.current++;setDir(value)}
++  }catch(error){say(String(error))}
++  finally{setChoosing(false)}
++ }
 + const run=(p:Promise<void>)=>{say('');void p.catch(e=>say(String(e)))}
 + return <section className="pv-downloads">
 + <header><h1>下载管理</h1><button onClick={()=>run(clearFinished())}>清理已完成</button></header>
++ <div className="pv-folder">
++  <div><strong>默认下载目录</strong>
++   <p title={dir??undefined}>{dir||'首次下载时，请新建或选择文件夹。之后自动保存到该目录。'}</p>
++  </div>
++  <button disabled={choosing} onClick={()=>void changeDir()}>{choosing?'选择中…':dir?'更改目录':'选择目录'}</button>
++ </div>
 + <p>播放优先 · 退出应用将取消未完成任务。清理记录会保留已下载文件。</p>
 + {message&&<p role="alert">{message}</p>}
-+ {!jobs.length&&<div className="pv-empty">暂无下载任务。播放时选择清晰度，点击「下载」并选取目录。</div>}
++ {!jobs.length&&<div className="pv-empty">暂无下载任务。播放时选择清晰度，点击「下载」。</div>}
 + {jobs.map(j=>{
 +  const eta=j.total&&j.speed?Math.ceil((j.total-j.offset)/j.speed):0
 +  return <article key={j.id}>
@@ -4505,13 +5006,14 @@ index 0000000..69219ff
 +}
 diff --git a/src/plus/Panel.tsx b/src/plus/Panel.tsx
 new file mode 100644
-index 0000000..178bb2d
+index 0000000..b484975
 --- /dev/null
 +++ b/src/plus/Panel.tsx
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,230 @@
 +import {useHistoryPrefs,playedEntries,done} from './history'
 +import {localGroups} from './localRules'
 +import {useJobs,pending} from './downloads'
++import {DurationBadge} from './PosterMeta'
 +import {PosterHint} from './PosterHint'
 +import {rank,type useSpeed,useLatency,usePolling} from './speed'
 +export {default as SpeedPage} from './SpeedPage'
@@ -4600,7 +5102,7 @@ index 0000000..178bb2d
 + {plugins.filter(p=>p.meta.kind!=='resolver').map(p=><label key={p.meta.id}>{p.meta.name}<select value={groups[p.meta.id]||''} onChange={e=>group(p.meta.id,e.target.value as Zone)}><option value="">隐藏</option>{Object.entries(labels).map(([z,n])=><option key={z} value={z}>{n}</option>)}</select></label>)}</>}</>
 +}
 +function Poster({item}:{item:ReturnType<typeof rows>[number]}){
-+ return <SavedPoster pluginId={item.pluginId} mediaId={item.mediaId} cover={item.cover} className="pq-cover" label="▶"/>
++ return <SavedPoster recoverMissing pluginId={item.pluginId} mediaId={item.mediaId} cover={item.cover} className="pq-cover" label="▶"/>
 +}
 +const queueScroll=new Map<string,number>()
 +function Queue(){
@@ -4646,7 +5148,9 @@ index 0000000..178bb2d
 + const names=new Map(plugins.map(p=>[p.meta.id,p.meta.name?.trim()]))
 + const items=rows()
 + const background=(v:typeof items[number])=>{
-+  const index=app.openVideoTab(v.pluginId,v.mediaId,v.title,v.episode)?.index??-1
++  const result=app.openVideoTab(v.pluginId,v.mediaId,v.title,v.episode)
++  if(!result)return
++  const {index}=result
 +  tell(index<0?'已在后台打开标签':'已打开 · 标签 '+(index+1))
 + }
 + return <><Slot kind="counter">{m=><div className="pm-meter">{m.name} · {items.length} / {m.value}<progress max={m.value} value={items.length}/></div>}</Slot><div className="p-line"><button onClick={()=>{P(!posters);localStorage.setItem('plus.poster',posters?'0':'1')}}>{posters?'名称模式':'海报模式'}</button><select aria-label="当前待看列表" value={d.index} onChange={e=>{save({index:+e.target.value});C(false);e.currentTarget.blur()}}>{d.lists.map((l,i)=><option key={i} value={i}>{l.name} · {l.rows.length}</option>)}</select>
@@ -4654,7 +5158,8 @@ index 0000000..178bb2d
 + <div className="p-line">{([['auto','连播'],['shuffle','随机'],['remove','播完移除']] as const).map(([k,n])=><button key={k} aria-pressed={d[k]} onClick={()=>save({[k]:!d[k]})}>{n}</button>)}</div>
 + {!items.length?<p>把鼠标移到封面上，按 Q 或点 ＋ 加入；再按 Q 或点 ✓ 移出。面板可以保持打开。</p>:<div className="p-line"><button onClick={()=>{save({auto:true});play(items[0])}}>播放全部</button><button disabled={!!active} onClick={()=>{if(clear)replaceRows([]);C(!clear)}}>{clear?'确认清空':'清空'}</button></div>}
 + {items.map((v,i)=>{
-+ const progress=library.find(l=>l.pluginId===v.pluginId&&l.mediaId===v.mediaId)?.lastProgress
++ const saved=library.find(l=>l.pluginId===v.pluginId&&l.mediaId===v.mediaId)
++ const progress=saved?.lastProgress
 + const sec=!v.episode||v.episode===progress?.episodeId?progress?.positionSec:undefined
 + return <div key={v.id} className="p-item" data-poster=""
 + onMouseDown={e=>{if(e.button===1)e.preventDefault()}}
@@ -4662,7 +5167,7 @@ index 0000000..178bb2d
 +  if(e.button!==1||!(e.target instanceof Element)||e.target.closest('button:not(.pq-title,.pq-tab,.pq-poster),input,a,select'))return
 +  e.preventDefault();e.stopPropagation();background(v)
 + }} data-selected={i===selected} onPointerMove={e=>{if(e.pointerType==='mouse'&&(e.movementX||e.movementY))S(i)}} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',v.id)} onDragOver={e=>e.preventDefault()} onDrop={e=>{const src=items.findIndex(r=>r.id===e.dataTransfer.getData('text/plain'));if(src<0)return;const out=items.slice();out.splice(i,0,out.splice(src,1)[0]);replaceRows(out)}}>
-+ {posters&&<button className="pq-poster" aria-label={'播放 '+v.title} onClick={()=>play(v)}><Poster item={{...v,cover:v.cover||library.find(l=>l.pluginId===v.pluginId&&l.mediaId===v.mediaId)?.item?.cover}}/></button>}
++ {posters&&<button className="pq-poster" aria-label={'播放 '+v.title} onClick={()=>play(v)}><Poster item={{...v,cover:v.cover||saved?.item?.cover}}/><DurationBadge seconds={v.durationSec||saved?.item?.durationSec||(sec!==undefined?progress?.durationSec:undefined)}/></button>}
 + <button className="pq-title" aria-pressed={active?.id===v.id} onClick={()=>play(v)}>{active?.id===v.id?'▶':i+1}　<span data-poster-title="">{v.title}</span><small>{names.get(v.pluginId)||v.pluginId} {sec?Math.floor(sec/60)+'分'+Math.floor(sec%60)+'秒':''}</small></button><button className="pq-tab" title="在后台标签打开" onClick={()=>background(v)}>＋标签</button><button disabled={active?.id===v.id} onClick={()=>replaceRows(items.filter(r=>r!==v))}>移除</button><span className="pq-ms">{latency(v.pluginId)}</span></div>
 + })}</>
 +}
@@ -4688,7 +5193,9 @@ index 0000000..178bb2d
 + suspended.current=undefined
 + if(!host.sources.some(p=>p.meta.id===e.pluginId)){setTimeout(()=>finish(e,true),300);return}
 + if(app.selectVideoTab){
-+  const {tab}=app.openVideoTab(e.pluginId,e.mediaId,e.title,e.episode)
++  const result=app.openVideoTab(e.pluginId,e.mediaId,e.title,e.episode)
++  if(!result)return false
++  const {tab}=result
 +  if(replace&&app.dock)app.setDock(tab)
 +  else app.selectVideoTab(tab)
 +  return
@@ -4886,6 +5393,34 @@ index 0000000..99c7b69
 + },[])
 + return null
 +}
+diff --git a/src/plus/PosterMeta.tsx b/src/plus/PosterMeta.tsx
+new file mode 100644
+index 0000000..4e95f12
+--- /dev/null
++++ b/src/plus/PosterMeta.tsx
+@@ -0,0 +1,22 @@
++import type {MediaItem} from '../plugins/protocol'
++import {usePlus} from './state'
++import {present} from './core'
++
++export function DurationBadge({seconds}:{seconds?:number}){
++ if(!seconds||!Number.isFinite(seconds)||seconds<1)return null
++ const n=Math.floor(seconds),pad=(v:number)=>String(v).padStart(2,'0')
++ return <b className="pv-corner pv-duration">{n>=3600?Math.floor(n/3600)+':':''}{pad(Math.floor(n/60)%60)}:{pad(n%60)}</b>
++}
++export function PosterMeta({item}:{item:MediaItem}){
++ const dates=usePlus().options.dates!==false
++ const ms=dates?present(item.publishedAt,Date.now()).ms:undefined
++ const d=ms?new Date(ms):undefined
++ const day=d?[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'):''
++ const quality=item.badge?.match(/(?:^|[^a-z0-9])((?:4320|2160|1440|1080|720|540|480|360)p?|(?:4|8)K|UHD|FHD|HD|SD|高清|超清|标清)(?![a-z0-9])/i)?.[1]
++ const plays=item.stats?.plays
++ return <>
++  <div className="pv-meta">{quality&&<b className="pv-corner">{quality}</b>}{day&&<time className="pv-corner">{day}</time>}</div>
++  {plays!==undefined&&Number.isFinite(plays)&&plays>=0&&<b className="pv-corner pv-plays" title={'播放量 '+plays}>▶ {plays>=1e8?+(plays/1e8).toFixed(1)+'亿':plays>=1e4?+(plays/1e4).toFixed(1)+'万':plays}</b>}
++  <DurationBadge seconds={item.durationSec}/>
++ </>
++}
 diff --git a/src/plus/PosterRetry.tsx b/src/plus/PosterRetry.tsx
 new file mode 100644
 index 0000000..24d4abe
@@ -4902,10 +5437,10 @@ index 0000000..24d4abe
 +}
 diff --git a/src/plus/Preview.tsx b/src/plus/Preview.tsx
 new file mode 100644
-index 0000000..6342adf
+index 0000000..dc531ba
 --- /dev/null
 +++ b/src/plus/Preview.tsx
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,172 @@
 +import {useEffect,useRef} from 'react'
 +import {fmtTime} from '../format'
 +import {usePlus} from './state'
@@ -4923,6 +5458,12 @@ index 0000000..6342adf
 +  const cooldown = useRef({failures:0,until:0})
 +  const cache = useRef(new Map<number,Frame>())
 +  const {url,format} = media
++  const allowed = useRef(ready)
++  const resume = useRef<(()=>void)|undefined>(undefined)
++  useEffect(()=>{
++    allowed.current=ready
++    if(ready)resume.current?.()
++  },[ready])
 +  useEffect(()=>{
 +    cooldown.current={failures:0,until:0}
 +    const frames = cache.current
@@ -4931,11 +5472,27 @@ index 0000000..6342adf
 +
 +  useEffect(()=>{
 +    const el = box.current, bar = el?.parentElement
++    // The first pointer movement over an idle seek bar also wakes the controls.
++    // Keep that position so a stationary mouse needs no second movement.
++    if (bar && enabled && !visible) {
++      pointer.current=null
++      const remember=(event:PointerEvent)=>{
++        if(event.pointerType==='mouse'&&!document.hidden)pointer.current=event.clientX
++      }
++      const forget=()=>{pointer.current=null}
++      bar.addEventListener('pointermove',remember)
++      bar.addEventListener('pointerleave',forget)
++      return ()=>{
++        bar.removeEventListener('pointermove',remember)
++        bar.removeEventListener('pointerleave',forget)
++      }
++    }
 +    if (!el || !bar || !enabled || !visible || !Number.isFinite(duration) || duration<=0) {
 +      pointer.current=null
 +      return
 +    }
 +    const canvas = el.querySelector('canvas')!, label = el.querySelector('time')!
++    const hint=el.querySelector('small')!
 +    const frames = cache.current
 +    const retry=cooldown.current
 +    let pending:AbortController|undefined, timer=0, target=-1
@@ -4955,21 +5512,41 @@ index 0000000..6342adf
 +      canvas.width=frame.width
 +      canvas.height=frame.height
 +      canvas.getContext('2d')!.drawImage(frame,0,0)
++      hint.textContent=''
 +      canvas.hidden=false
++    }
++    // Pause between reads instead of cancelling and repeating work on every buffer dip.
++    const waitForPlayback = async (signal:AbortSignal)=>{
++      while(!allowed.current && !signal.aborted){
++        if(pending?.signal===signal)hint.textContent='主视频缓冲中'
++        await new Promise(resolve=>window.setTimeout(resolve,100))
++      }
++      signal.throwIfAborted()
++      if(pending?.signal===signal)hint.textContent='正在取帧'
 +    }
 +    const load = async (key:number,seconds:number)=>{
 +      const job = new AbortController()
 +      pending=job
-+      const timeout = window.setTimeout(()=>job.abort(),4500)
++      const timeout = window.setTimeout(()=>job.abort(),8000)
 +      try {
-+        const frame = await frameAt({url,format},seconds,job.signal)
++        const frame = await frameAt({url,format},seconds,job.signal,waitForPlayback).catch(async error=>{
++          if(error?.message!=='busy'||job.signal.aborted)throw error
++          hint.textContent='等待主视频缓冲'
++          await new Promise(resolve=>window.setTimeout(resolve,400))
++          job.signal.throwIfAborted()
++          return frameAt({url,format},seconds,job.signal,waitForPlayback)
++        })
 +        if (job.signal.aborted || pending!==job) return
 +        if (frames.size>=32) frames.delete(frames.keys().next().value!)
 +        frames.set(key,frame)
 +        draw(frame)
 +        retry.failures=0
-+      } catch {
-+        if (pending===job && ++retry.failures>=3) {
++      } catch (error) {
++        if(pending!==job)return
++        const code=error instanceof Error?error.message:''
++        hint.textContent=job.signal.aborted?'预览超时':code==='busy'?'主视频加载中':code==='budget'?'预览数据过大':
++          code.includes('range')?'片源不支持分段读取':code==='unavailable'?'预览请求失败':'暂时无法取帧'
++        if (code!=='busy' && ++retry.failures>=3) {
 +          retry.until=Date.now()+30000
 +          retry.failures=0
 +        }
@@ -4999,14 +5576,21 @@ index 0000000..6342adf
 +        frames.delete(key)
 +        frames.set(key,hit)
 +        draw(hit)
-+      } else if (ready && Date.now()>=retry.until) {
-+        timer=window.setTimeout(()=>void load(key,Math.min(seconds,Math.max(0,duration-.05))),250)
++      } else if (allowed.current && Date.now()>=retry.until) {
++        hint.textContent='正在取帧'
++        timer=window.setTimeout(()=>void load(key,Math.min(seconds,Math.max(0,duration-.05))),140)
++      } else {
++        hint.textContent=allowed.current?'预览暂缓，稍后再试':'主视频缓冲中'
++        if(!allowed.current)target=-1
 +      }
 +    }
 +    const move = (event:PointerEvent)=>{
 +      if (event.pointerType==='mouse' && !document.hidden) position(event.clientX)
 +    }
-+    if (pointer.current!==null && !document.hidden) position(pointer.current)
++    resume.current=()=>{
++      if (target===-1 && pointer.current!==null && !document.hidden) position(pointer.current)
++    }
++    resume.current()
 +    bar.addEventListener('pointermove',move)
 +    bar.addEventListener('pointerdown',move)
 +    bar.addEventListener('pointerleave',hide)
@@ -5014,6 +5598,7 @@ index 0000000..6342adf
 +    window.addEventListener('blur',hide)
 +    document.addEventListener('visibilitychange',hide)
 +    return ()=>{
++      resume.current=undefined
 +      const last=pointer.current
 +      hide()
 +      pointer.current=last
@@ -5024,9 +5609,9 @@ index 0000000..6342adf
 +      window.removeEventListener('blur',hide)
 +      document.removeEventListener('visibilitychange',hide)
 +    }
-+  },[enabled,url,format,duration,ready,visible])
++  },[enabled,url,format,duration,visible])
 +  if (!enabled) return null
-+  return <span ref={box} hidden className="hg-scrub" aria-hidden="true"><canvas hidden/><time/></span>
++  return <span ref={box} hidden className="hg-scrub" aria-hidden="true"><canvas hidden/><small/><time/></span>
 +}
 diff --git a/src/plus/Reading.tsx b/src/plus/Reading.tsx
 new file mode 100644
@@ -5082,7 +5667,7 @@ index 0000000..9b35c7a
 +}
 diff --git a/src/plus/SavedPoster.tsx b/src/plus/SavedPoster.tsx
 new file mode 100644
-index 0000000..b10af17
+index 0000000..67f971a
 --- /dev/null
 +++ b/src/plus/SavedPoster.tsx
 @@ -0,0 +1,162 @@
@@ -5133,7 +5718,7 @@ index 0000000..b10af17
 + }
 +}
 +
-+type Props={pluginId:string;mediaId:string;cover?:ImageRef;favorite?:boolean;className?:string;label:string}
++type Props={pluginId:string;mediaId:string;cover?:ImageRef;recoverMissing?:boolean;favorite?:boolean;className?:string;label:string}
 +export function SavedPoster(props:Props){
 + const {zone}=usePlus()
 + const host=useHost()
@@ -5141,9 +5726,8 @@ index 0000000..b10af17
 + // The host issues a new runtime revision on every launch. Only use it for React.
 + const identity=JSON.stringify([zone,props.pluginId,plugin?.meta.version,props.mediaId])
 + const favorite=props.favorite??host.library.some(e=>e.favorite&&e.pluginId===props.pluginId&&e.mediaId===props.mediaId)
-+ if(!props.cover)return <span className={props.className}>{props.label}</span>
 + return <VisiblePoster key={identity+plugin?.revision} {...props} favorite={favorite} identity={identity}
-+  canRefresh={!!plugin?.methods.includes('media.getDetail')}/>
++  canRefresh={!!plugin?.methods?.includes('media.getDetail')&&!!(props.cover||props.recoverMissing||favorite)}/>
 +}
 +
 +function VisiblePoster({identity,pluginId,mediaId,cover,canRefresh,favorite,label,className}:Props&{identity:string;canRefresh:boolean}){
@@ -5168,7 +5752,7 @@ index 0000000..b10af17
 +  let timer=0
 +  const attempt=async(refresh:boolean)=>{
 +   try{
-+    let ref:ImageRef=JSON.parse(asset)
++    let ref:ImageRef|undefined=asset?JSON.parse(asset):undefined
 +    if(refresh&&canRefresh){
 +     const requestId=crypto.randomUUID()
 +     const cancel=()=>{void pluginCommand('cancel',{requestId},{notifyAuth:false}).catch(()=>{})}
@@ -5181,6 +5765,7 @@ index 0000000..b10af17
 +     finally{signal.removeEventListener('abort',cancel);window.clearTimeout(deadline)}
 +    }
 +    signal.throwIfAborted()
++    if(!ref)throw Error('缺少封面')
 +    const data=await thumbnail(pluginId,ref,signal)
 +    if(signal.aborted)return
 +    show(data)
@@ -5200,7 +5785,7 @@ index 0000000..b10af17
 +    if(signal.aborted)return
 +    if(saved&&generation===cacheEpoch()){show(saved);return}
 +   }
-+   await attempt(false)
++   if(asset||canRefresh)await attempt(!asset)
 +  }
 +  waiting.add(load);drain()
 +  return()=>{
@@ -5374,7 +5959,7 @@ index 0000000..3dfcf85
 +}
 diff --git a/src/plus/Transfer.tsx b/src/plus/Transfer.tsx
 new file mode 100644
-index 0000000..83013ce
+index 0000000..705780a
 --- /dev/null
 +++ b/src/plus/Transfer.tsx
 @@ -0,0 +1,40 @@
@@ -5416,7 +6001,7 @@ index 0000000..83013ce
 + <span className="pq-speed">{speed}</span>
 + <span className="pq-buffer">已缓冲 {fmtTime(ahead).padStart(5,'0')}</span>
 + {received&&<span className="pq-bytes">已收 {received}</span>}</span>
-+ <button className="plus-original" onClick={download} disabled={saving} title="下载当前清晰度 · 任务可在下载管理查看">{saving?'选择目录':'下载'}</button></>
++ <button className="plus-original" onClick={download} disabled={saving} title="下载当前清晰度 · 任务可在下载管理查看">{saving?'准备中…':'下载'}</button></>
 +}
 diff --git a/src/plus/VideoTabs.tsx b/src/plus/VideoTabs.tsx
 new file mode 100644
@@ -5586,10 +6171,10 @@ index 0000000..27e9b6d
 +export function resetActivity(){events.clear()}
 diff --git a/src/plus/buffer.ts b/src/plus/buffer.ts
 new file mode 100644
-index 0000000..1b86a5d
+index 0000000..35b9ea9
 --- /dev/null
 +++ b/src/plus/buffer.ts
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,38 @@
 +export type BufferInfo = {ahead:number; spans:[number,number][]}
 +
 +// Only the range under the playhead is immediately usable. A seek can leave islands.
@@ -5605,6 +6190,12 @@ index 0000000..1b86a5d
 +    if(timed)spans.push([start/duration*100,end/duration*100])
 +  }
 +  return {ahead,spans}
++}
++
++// Require a second of continuous playback to start, less to finish an active hover.
++export function previewReserve(ahead:number,remaining:number,rate:number,started:boolean) {
++  const seconds=started ? 0.35 : 1
++  return ahead>0 && (ahead>=seconds*Math.max(1,rate) || (remaining>0 && ahead>=remaining-.1))
 +}
 +
 +export function hasReserve(ahead:number,remaining:number,rate:number) {
@@ -5624,7 +6215,7 @@ index 0000000..1b86a5d
 +}
 diff --git a/src/plus/core.ts b/src/plus/core.ts
 new file mode 100644
-index 0000000..eccf7cf
+index 0000000..9556098
 --- /dev/null
 +++ b/src/plus/core.ts
 @@ -0,0 +1,82 @@
@@ -5684,8 +6275,8 @@ index 0000000..eccf7cf
 +     })
 +     this.collect()
 +     if(changed)this.notify()
-+    }catch{
-+     if(retry){
++    }catch(error){
++     if(retry && (error as {code?:string})?.code!=='RATE_LIMITED'){
 +      for(const e of entries)if(this.slots.get(e.k)===e.slot)await load([e],false)
 +     }else{
 +      for(const {k,slot} of entries)if(this.slots.get(k)===slot)this.slots.delete(k)
@@ -6129,11 +6720,11 @@ index 0000000..02a15dc
 +.p-filter button[aria-pressed=true]{background:#217da033;color:#49b8e0}
 diff --git a/src/plus/mods.ts b/src/plus/mods.ts
 new file mode 100644
-index 0000000..11924f3
+index 0000000..151c9e1
 --- /dev/null
 +++ b/src/plus/mods.ts
 @@ -0,0 +1,111 @@
-+export const hostVersion='0.6.1'
++export const hostVersion='0.6.2'
 +export const capabilities={
 + covers:['assets.pool',1,200],queue:['playback.sequence',1,5],dates:['media.published',1,72],
 + filter:['media.duration',16,120],viewport:['player.viewport',5,50],home:['navigation.sources',1,10],
@@ -6246,10 +6837,10 @@ index 0000000..11924f3
 +export function renderRule(m:Mod,seconds?:number){return m.kind==='badge'&&seconds&&seconds>=m.value?m.name:''}
 diff --git a/src/plus/plus.css b/src/plus/plus.css
 new file mode 100644
-index 0000000..d7e96da
+index 0000000..f185bb4
 --- /dev/null
 +++ b/src/plus/plus.css
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,177 @@
 +.p-landing{height:100%;display:grid;place-items:center;color:inherit}
 +.p-center{display:grid;justify-items:center;margin-top:-5vh;gap:14px}
 +.p-center svg{opacity:.36}
@@ -6285,7 +6876,18 @@ index 0000000..d7e96da
 +.hpp-poster>.p-actions{opacity:0;letter-spacing:0;font-size:14px}
 +.p-actions{position:absolute;top:5px;right:5px;display:flex;gap:3px;opacity:0;z-index:8}
 +.hpp-media-card:hover .p-actions,.legacy-row-card:hover .p-actions,.legacy-search-poster:hover .p-actions,.p-actions:hover{opacity:1}
-+.legacy-search-poster .p-actions{top:26px}
++.legacy-search-poster .p-actions{top:5px}
++.pv-meta{position:absolute;z-index:2;top:5px;left:5px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;pointer-events:none}
++.pv-corner{display:block;background:#090e17cb;color:#fff;font:600 10px/15px system-ui;font-variant-numeric:tabular-nums;letter-spacing:normal;border-radius:4px;padding:1px 4px;white-space:nowrap;pointer-events:none}
++.pv-duration,.pv-plays{position:absolute;bottom:5px;z-index:2}
++.pv-duration{right:5px}
++.pv-plays{left:5px}
++.pq-poster .pv-duration{font-size:9px;line-height:13px;bottom:2px;right:2px;padding-inline:2px}
++.pv-meta~.hg-watch-badge--poster,.hg-watch-badge--poster:has(~.pv-meta){bottom:26px}
++[data-poster]:hover .pv-meta{opacity:.25}
++.pv-meta:empty{display:none}
++.legacy-row-card .pv-corner{font-size:9px;padding-inline:2px}
++.legacy-row-card .pv-plays{max-width:48%;overflow:hidden;text-overflow:ellipsis}
 +.hg-watch-heading>button.plus-original{width:auto;max-width:40%;border-radius:8px;padding:0 12px;background:#111b;white-space:nowrap;font-size:13px}
 +.plus-original small{overflow:hidden;text-overflow:ellipsis;max-width:160px;color:#ddd}
 +.p-actions>span,.p-menu span{background:#09121ee8;color:white;cursor:pointer;border-radius:7px;display:block;padding:3px 7px;font-size:14px}
@@ -6378,6 +6980,12 @@ index 0000000..d7e96da
 +
 +.pv-downloads{height:100%;overflow:auto;padding:26px 5%;color:var(--p-on)}
 +.pv-downloads header{display:flex;align-items:center;justify-content:space-between;gap:12px}
++.pv-folder{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:18px 0 12px;padding:14px 16px;background:#8797a615;border-radius:12px}
++.pv-folder>div{min-width:0}
++.pv-folder strong{font-size:14px}
++.pv-folder p{overflow-wrap:anywhere;user-select:text;margin:3px 0 0}
++.pv-folder button{flex:none}
++.pv-folder button:disabled{opacity:.6;cursor:wait}
 +.pv-downloads h1{font-size:27px;font-weight:700}
 +.pv-downloads header span{white-space:nowrap;color:var(--p-primary)}
 +.pv-downloads strong{overflow-wrap:anywhere}
@@ -6412,10 +7020,10 @@ index 0000000..d7e96da
 +.p-retry-cover:hover,.p-retry-cover:focus-visible{color:white;outline:1px solid #4ebbf4}
 diff --git a/src/plus/preview.css b/src/plus/preview.css
 new file mode 100644
-index 0000000..91d9e84
+index 0000000..a116e33
 --- /dev/null
 +++ b/src/plus/preview.css
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +.hg-scrub {
 +  position:absolute; bottom:calc(100% + 8px); z-index:3;
 +  transform:translateX(clamp(calc(0px - var(--x)), -50%, calc(var(--bar) - var(--x) - 100%))); pointer-events:none;
@@ -6424,23 +7032,25 @@ index 0000000..91d9e84
 +  box-shadow:0 0 0 1px #ffffff36,0 6px 20px #0006;
 +  text-align:center; font:600 12px/22px system-ui; font-variant-numeric:tabular-nums;
 +}
++.hg-scrub small:not(:empty){display:block;padding:1px 8px;color:#dae6ed;font:500 11px/19px system-ui}
 +.hg-scrub canvas:not([hidden]) {display:block;max-width:100%;max-height:24vh;border-radius:7px;margin:auto;object-fit:contain}
 +.hg-scrub[hidden],.hg-scrub canvas[hidden] {display:none}
 diff --git a/src/plus/previewFrames.ts b/src/plus/previewFrames.ts
 new file mode 100644
-index 0000000..d32af7a
+index 0000000..6a4a3e2
 --- /dev/null
 +++ b/src/plus/previewFrames.ts
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,95 @@
 +import type {PreparedMedia} from '../plugins/client'
 +
 +export type PreviewMedia = Pick<PreparedMedia,'url'|'format'>
 +
 +// Only the current native proxy session may serve frames, including nested HLS resources.
-+function sessionFetch(root:URL, signal:AbortSignal) {
++type WaitForPlayback=(signal:AbortSignal)=>Promise<void>
++export function sessionFetch(root:URL, signal:AbortSignal, wait?:WaitForPlayback) {
 +  const session = /^\/hpp\/([a-z0-9-]+)\/\d+$/.exec(root.pathname)?.[1]
 +  if (!session || root.hostname !== '127.0.0.1' || !root.port || root.protocol !== 'http:') throw Error('session')
-+  let remaining = 6*1024*1024, requests = 12
++  let remaining = 10*1024*1024, requests = 18
 +  const bounded:typeof fetch = async (path, init) => {
 +    const url = new URL(path instanceof Request ? path.url : path)
 +    if (signal.aborted || --requests < 0 || remaining <= 0 || url.origin !== root.origin ||
@@ -6448,12 +7058,15 @@ index 0000000..d32af7a
 +        !/^\/hpp\/[a-z0-9-]+\/\d+$/.test(url.pathname) || url.search !== root.search) throw Error('resource')
 +    // The native proxy consumes this flag locally. Preview reads must not advance playback.
 +    url.searchParams.set('preview','1')
++    if(wait)await wait(signal)
 +    const res = await fetch(url,{...init,signal,credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'})
 +    const stream = res.body?.getReader()
 +    if (!stream) throw Error('empty')
 +    try {
-+      if (!res.ok || Number(res.headers.get('content-length')) > remaining ||
-+          (new Headers(init?.headers).get('range')?.match(/^bytes=\d+-\d+$/) && res.status !== 206)) throw Error('range')
++      if (res.status===503) throw Error('busy')
++      if (!res.ok) throw Error('unavailable')
++      if (Number(res.headers.get('content-length')) > remaining) throw Error('budget')
++      if ((new Headers(init?.headers).get('range')?.match(/^bytes=\d+-\d+$/) && res.status !== 206)) throw Error('range')
 +      const parts:Uint8Array<ArrayBuffer>[] = []
 +      for (;;) {
 +        const {done,value} = await stream.read()
@@ -6464,25 +7077,47 @@ index 0000000..d32af7a
 +      return new Response(new Blob(parts),{status:res.status,headers:res.headers})
 +    } finally { void stream.cancel().catch(()=>{}) }
 +  }
-+  return bounded
++  // Adjacent HLS segments can use separate UrlSources even at parallelism 1.
++  // One native preview slot is held until the entire response has been read.
++  let tail = Promise.resolve()
++  const serial:typeof fetch = (path,init) => {
++    const result = tail.then(() => {
++      signal.throwIfAborted()
++      return bounded(path,init)
++    })
++    tail = result.then(() => {}, () => {})
++    return result
++  }
++  return serial
 +}
 +
-+export async function frameAt({url,format}:PreviewMedia, seconds:number, signal:AbortSignal) {
-+  const read = sessionFetch(new URL(url),signal)
++export async function frameAt({url,format}:PreviewMedia, seconds:number, signal:AbortSignal, wait?:WaitForPlayback) {
++  const read = sessionFetch(new URL(url),signal,wait)
 +  const {Input,MP4,MPEG_TS,HLS,CustomSource,UrlSource,CanvasSink} = await import('mediabunny')
 +  if (signal.aborted) throw Error('cancelled')
 +  async function range(start:number,end:number) {
 +    const res = await read(url,{headers:{Range:'bytes='+start+'-'+(end-1)}})
 +    const bounds = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range')??'')
-+    if (!bounds || +bounds[1]!==start || +bounds[2]!==end-1 || !Number.isSafeInteger(+bounds[3])) throw Error('invalid range')
++    if (!bounds || +bounds[1]!==start || !Number.isSafeInteger(+bounds[3]) ||
++        +bounds[2]!==Math.min(end,+bounds[3])-1) throw Error('invalid range')
 +    const bytes = new Uint8Array(await res.arrayBuffer())
-+    if (bytes.length!==end-start) throw Error('short range')
++    if (bytes.length!==+bounds[2]+1-start) throw Error('short range')
 +    return {bytes,size:+bounds[3]}
 +  }
++  // A 206 for the MP4 header supplies the total length as well. Avoid a separate
++  // network round trip for a one-byte size probe on every new hover.
++  const head = format==='hls' ? undefined : await range(0,128*1024)
++  signal.throwIfAborted()
 +  const source = format==='hls'
 +    ? new UrlSource(url,{fetchFn:read,parallelism:1,maxCacheSize:2e6,getRetryDelay:()=>null})
 +    : new CustomSource({maxCacheSize:2e6,prefetchProfile:'fileSystem',
-+        getSize:async()=> (await range(0,1)).size,read:async(a,b)=>(await range(a,b)).bytes})
++        getSize:async()=>head!.size,
++        read:async(a,b)=>{
++          if(b<=head!.bytes.length)return head!.bytes.subarray(a,b)
++          const part=await range(a,b)
++          if(part.size!==head!.size || part.bytes.length!==b-a)throw Error('media changed')
++          return part.bytes
++        }})
 +  const input = new Input({formats:[MP4,HLS,MPEG_TS],source})
 +  const dispose = ()=>input.dispose()
 +  signal.addEventListener('abort',dispose,{once:true})
@@ -6752,17 +7387,17 @@ index 0000000..8010b3e
 +}
 diff --git a/src/plus/state.ts b/src/plus/state.ts
 new file mode 100644
-index 0000000..d5d2f31
+index 0000000..3dac701
 --- /dev/null
 +++ b/src/plus/state.ts
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,146 @@
 +import {optionsFor,parameter,registryKey,startup} from './runtime'
 +import {checked,isolate,type Registry} from './mods'
 +import {resetActivity} from './activity'
 +import {useSyncExternalStore} from 'react'
 +import {advance,features,validate,type Feature,type Zone} from './core'
 +import type {MediaItem} from '../plugins/protocol'
-+export type Entry={id:string,pluginId:string,mediaId:string,title:string,cover?:MediaItem['cover'],episode?:string}
++export type Entry={id:string,pluginId:string,mediaId:string,title:string,cover?:MediaItem['cover'],durationSec?:number,episode?:string}
 +type List={name:string,rows:Entry[]}
 +type Data={lists:List[],index:number,shuffle:boolean,auto:boolean,remove:boolean,cursor?:string}
 +type Options=Partial<Record<Feature,boolean>>
@@ -6843,7 +7478,7 @@ index 0000000..d5d2f31
 + save({lists:state.data.lists.map((l,i)=>i===index?{...l,rows:next}:l)})
 +}
 +export function entry(pluginId:string,item:MediaItem):Entry{
-+ return {id:JSON.stringify([pluginId,item.id,item.entryEpisodeId||'']),pluginId,mediaId:item.id,cover:item.cover,title:item.title,episode:item.entryEpisodeId}
++ return {id:JSON.stringify([pluginId,item.id,item.entryEpisodeId||'']),pluginId,mediaId:item.id,cover:item.cover,durationSec:item.durationSec,title:item.title,episode:item.entryEpisodeId}
 +}
 +export function enqueue(e:Entry,next=false,index=state.data.index){
 + const list=state.data.lists[index]
@@ -6868,16 +7503,18 @@ index 0000000..d5d2f31
 + return !!state.data.lists[playingList]?.rows.includes(e)
 +}
 +let forced:string|undefined
-+type Open=(e:Entry,replace:boolean)=>void
++type Open=(e:Entry,replace:boolean)=>void|false
 +let route:Open|undefined
 +export function register(fn:Open){route=fn;return()=>{if(route===fn)route=undefined}}
 +export function play(e:Entry,continuing=false){
 + if(!route)return
++ if(route(e,!!state.active)===false){
++  if(continuing)set({active:undefined,playRequest:undefined})
++  return
++ }
 + if(!continuing){forced=undefined;playingList=state.data.index}
-+ const replace=!!state.active
 + set({active:e,playRequest:{entry:e},seen:continuing?state.seen:[],fail:continuing?state.fail:0,panel:''})
 + save({cursor:e.id})
-+ route(e,replace)
 +}
 +export function finish(e:Entry,failed=false){
 + if(state.active!==e)return
@@ -6959,6 +7596,50 @@ index 0000000..2638c45
 + if(chunk[0]===0x47)return 'ts'
 + if(chunk[0]===0x1a&&chunk[1]===0x45&&chunk[2]===0xdf&&chunk[3]===0xa3)return new TextDecoder().decode(chunk.slice(0,128)).includes('webm')?'webm':'mkv'
 + throw Error('无法识别视频格式')
++}
+diff --git a/src/plus/tabPersistence.ts b/src/plus/tabPersistence.ts
+new file mode 100644
+index 0000000..6d8edcf
+--- /dev/null
++++ b/src/plus/tabPersistence.ts
+@@ -0,0 +1,38 @@
++import {useLayoutEffect,useState} from 'react'
++import type {Page} from '../store'
++export const MAX_VIDEO_TABS=32
++type Row=Extract<Page,{kind:'media'}>&{title:string}
++function restore(key:string):Row[]{
++ try{
++  const saved=JSON.parse(localStorage.getItem(key)||'[]')
++  if(!Array.isArray(saved))return []
++  const seen=new Set<string>(),rows:Row[]=[]
++  for(const t of saved){
++   if(rows.length>=MAX_VIDEO_TABS)break
++   if(!t||typeof t.pluginId!=='string'||!t.pluginId||typeof t.mediaId!=='string'||!t.mediaId||
++    typeof t.title!=='string'||(t.episode!==undefined&&typeof t.episode!=='string'))continue
++   const {pluginId,mediaId,title,episode}=t
++   const id=JSON.stringify([pluginId,mediaId,episode])
++   if(seen.has(id))continue
++   seen.add(id)
++   rows.push({kind:'media',key:crypto.randomUUID(),pluginId,mediaId,title,episode})
++  }
++  return rows
++ }catch{return []}
++}
++export function useTabPersistence(zone:string,safe:boolean,rows:Row[],replace:(rows:Row[])=>void){
++ const key=safe?'':'plus.openTabs.1.'+zone
++ const [loaded,mark]=useState<string>()
++ useLayoutEffect(()=>{
++  if(loaded!==key){
++   replace(key?restore(key):[])
++   mark(key)
++   return
++  }
++  if(!key)return
++  try{
++   // Never persist stream URLs, provider headers, or a prepared player.
++   localStorage.setItem(key,JSON.stringify(rows.map(({pluginId,mediaId,title,episode})=>({pluginId,mediaId,title,episode}))))
++  }catch{/* The running tabs remain available when local storage is disabled. */}
++ },[key,loaded,rows])
 +}
 diff --git a/src/plus/tabWarm.ts b/src/plus/tabWarm.ts
 new file mode 100644
@@ -7169,13 +7850,15 @@ index 0000000..1dcd1fc
 + },[tabs,active,blocked,recent,env,available,host.ready])
 +}
 diff --git a/src/store.tsx b/src/store.tsx
-index d601386..bcb6143 100644
+index d601386..94c87a8 100644
 --- a/src/store.tsx
 +++ b/src/store.tsx
-@@ -1,12 +1,12 @@
+@@ -1,12 +1,14 @@
 -import { createContext, useCallback, useContext, useEffect, useState } from "react";
 +import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
  import { invoke } from "@tauri-apps/api/core";
++import { MAX_VIDEO_TABS } from "./plus/tabPersistence";
++import { tell } from "./plus/state";
  import { platform } from "./environment";
  import { setMobileImmersive, setSystemBarColor } from "./systemBars";
  import type { SourceStart } from "./plugins/sourceMatching";
@@ -7188,7 +7871,7 @@ index d601386..bcb6143 100644
  export type Page = PageInput & { key: string };
  function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; } }
  function useApplication() {
-@@ -22,9 +22,18 @@ function useApplication() {
+@@ -22,9 +24,24 @@ function useApplication() {
    const [startPage, setStartPage] = useState<Tab>(() => { const value = read<string>("hpp.startPage", "home"); return ["home", "search", "category", "profile"].includes(value) ? value as Tab : "home"; });
    const [cardColumns, setCardColumns] = useState<number>(() => { const value = read<number>("hpp.cardColumns", 0); return [4, 5, 6, 7, 8].includes(value) ? value : 0; });
    const [tabIcons, setTabIcons] = useState(() => read<boolean>("hpp.tabIcons", false) === true);
@@ -7197,7 +7880,13 @@ index d601386..bcb6143 100644
    const [muteOnStartup, setMuteOnStartup] = useState(() => read<boolean>("hpp.startMuted", true) !== false);
    const [volume, setVolume] = useState(() => { const v = read("hpp.volume", 0.7); return typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.7; });
 +  type VideoTab=Extract<Page,{kind:"media"}>&{title:string}
-+  const [videoTabs,setVideoTabs]=useState<VideoTab[]>([])
++  const [videoTabs,renderTabs]=useState<VideoTab[]>([])
++  // Includes opens made in the same React batch before the next render.
++  const pendingTabs=useRef<VideoTab[]>([])
++  const setVideoTabs=useCallback((tabs:VideoTab[])=>{
++    pendingTabs.current=tabs
++    renderTabs(tabs)
++  },[])
 +  const [dock,setDock]=useState<Extract<Page,{kind:"media"}>>()
 +  const [mini,setMini]=useState(()=>read<boolean>("plus.mini",true)!==false)
 +  const enableMini=(enabled:boolean)=>{
@@ -7208,7 +7897,7 @@ index d601386..bcb6143 100644
    const [watching, setWatching] = useState(false);
    const [muted, setMuted] = useState(muteOnStartup);
    const [theater, setTheater] = useState(false), [fs, setFs] = useState(false), [clean, setClean] = useState(false);
-@@ -51,11 +60,77 @@ function useApplication() {
+@@ -51,11 +68,83 @@ function useApplication() {
    }, [startPage, cardColumns, tabIcons]);
    useEffect(() => { void invoke<{strict_security:boolean}>("app_boot").then(v => { setStrict(v.strict_security); setSecurityReady(true); }).catch(() => setError("无法读取网络设置")); }, []);
    const setStrictSecurity = useCallback(async (strict: boolean) => { setPending(true); try { setStrict(await invoke<boolean>("security_set", { strict })); } finally { setPending(false); } }, []);
@@ -7263,9 +7952,15 @@ index d601386..bcb6143 100644
 +  }
 +  const openVideoTab=(pluginId:string,mediaId:string,title:string,episode?:string)=>{
 +    const matches=(t:VideoTab)=>t.pluginId===pluginId&&t.mediaId===mediaId&&t.episode===episode
-+    const index=videoTabs.findIndex(matches)
-+    const tab:VideoTab=index>=0?videoTabs[index]:{kind:"media",pluginId,mediaId,title,episode,key:crypto.randomUUID()}
-+    if(index<0)setVideoTabs(old=>old.some(matches)?old:[...old,tab])
++    const tabs=pendingTabs.current
++    const index=tabs.findIndex(matches)
++    if(index>=0)return {tab:tabs[index],index}
++    if(tabs.length>=MAX_VIDEO_TABS){
++      tell('已打开 '+MAX_VIDEO_TABS+' 个视频标签，请先关闭一个')
++      return undefined
++    }
++    const tab:VideoTab={kind:"media",pluginId,mediaId,title,episode,key:crypto.randomUUID()}
++    setVideoTabs([...tabs,tab])
 +    return {tab,index}
 +  }
 +  const closeVideoTab=(key:string)=>{
@@ -7283,7 +7978,7 @@ index d601386..bcb6143 100644
 +      const remaining=old.filter(p=>p.key!==key)
 +      return closingTop&&previous?[...remaining,previous]:remaining
 +    })
-+    setVideoTabs(old=>old.filter(t=>t.key!==key))
++    setVideoTabs(pendingTabs.current.filter(t=>t.key!==key))
 +  }
 +  return { autoDockKey,videoTabs,setVideoTabs,selectVideoTab,openVideoTab,closeVideoTab,dock,setDock,mini,enableMini,minimize,expand,watching, setWatching, platform, theme, themePref, setTheme: setThemePref, startPage, setStartPage, cardColumns, setCardColumns, tabIcons, setTabIcons, tab, setTab, stack, push, replace, pop, muteOnStartup, setMuteOnStartup, volume, setVolume, muted, setMuted, theater, setTheater, fs, setFs, clean, setClean, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, error };
  }
@@ -7419,12 +8114,19 @@ index 0000000..55e199a
 +}finally{await browser.close();server.closeAllConnections();server.close()}
 diff --git a/tests/plus/buffer.test.ts b/tests/plus/buffer.test.ts
 new file mode 100644
-index 0000000..c62b867
+index 0000000..340b803
 --- /dev/null
 +++ b/tests/plus/buffer.test.ts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,32 @@
 +import assert from 'node:assert/strict'
-+import {snapshot, limits, hasReserve} from '../../src/plus/buffer.ts'
++import {snapshot, limits, hasReserve, previewReserve} from '../../src/plus/buffer.ts'
++assert.equal(previewReserve(1.1,70,1,false),true)
++assert.equal(previewReserve(.6,70,1,false),false)
++assert.equal(previewReserve(.6,70,1,true),true)
++assert.equal(previewReserve(.1,70,1,true),false)
++assert.equal(previewReserve(.25,.25,1,false),true)
++assert.equal(previewReserve(1.1,70,3,false),false)
++assert.equal(previewReserve(0,0,1,true),false)
 +function sample(time:number,duration:number,parts:number[][]) {
 + return snapshot({length:parts.length,start:i=>parts[i][0],end:i=>parts[i][1]},time,duration)
 +}
@@ -7583,7 +8285,7 @@ index 0000000..c6ac3a1
 +} finally {await browser.close()}
 diff --git a/tests/plus/controls.mjs b/tests/plus/controls.mjs
 new file mode 100644
-index 0000000..7fb6cff
+index 0000000..7042f22
 --- /dev/null
 +++ b/tests/plus/controls.mjs
 @@ -0,0 +1,80 @@
@@ -7600,7 +8302,7 @@ index 0000000..7fb6cff
 + window.fetch=async()=>new Response(new TextEncoder().encode('0000ftypisom'))
 + createRoot(document.querySelector('#root')).render(<Feed media={media} position={0} title="Demo" onPosition={()=>{}} onFailure={()=>{}}/>)
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},write:false,bundle:true,plugins:[{name:'mock',setup(b){
-+ b.onResolve({filter:/^\./},a=>a.importer.endsWith('Feed.tsx')&&!['../plus/Transfer','../plus/seekKey','../icons','../format'].includes(a.path)||a.path.endsWith('plugins/client')?{path:a.path,namespace:'test'}:undefined)
++ b.onResolve({filter:/^\./},a=>a.importer.endsWith('Feed.tsx')&&!['../plus/buffer','../plus/Transfer','../plus/seekKey','../icons','../format'].includes(a.path)||a.path.endsWith('plugins/client')?{path:a.path,namespace:'test'}:undefined)
 + b.onLoad({filter:/.*/,namespace:'test'},a=>({resolveDir:process.cwd(),loader:'tsx',contents:`
 + import {forwardRef,useImperativeHandle} from 'react'
 + const empty=()=>null
@@ -7699,7 +8401,7 @@ index 0000000..2fcf98b
 +assert.equal(readingMode({text:'',images:[],video:true}),'video')
 diff --git a/tests/plus/dock.mjs b/tests/plus/dock.mjs
 new file mode 100644
-index 0000000..dc2f08b
+index 0000000..c0eb5b1
 --- /dev/null
 +++ b/tests/plus/dock.mjs
 @@ -0,0 +1,238 @@
@@ -7720,7 +8422,7 @@ index 0000000..dc2f08b
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env.PROD':'true'},outdir:'unused',write:false,bundle:true,plugins:[{name:'fixture',setup(b){
 + b.onResolve({filter:/.*/},a=>{
 +  if(a.path.startsWith(".")&&/\/(HostContext|client|environment)$/.test(a.path))return {path:'host',namespace:'fixture'}
-+  if(!/(App|store)\.tsx$/.test(a.importer)||a.path==='react/jsx-runtime'||a.path==='react'||['./store','./plus/Dock','./plus/VideoTabs','./plus/Panel','./plus/state'].includes(a.path))return
++  if(!/(App|store)\.tsx$/.test(a.importer)||a.path==='react/jsx-runtime'||a.path==='react'||['./store','./plus/Dock','./plus/VideoTabs','./plus/tabPersistence','./plus/Panel','./plus/state'].includes(a.path))return
 +  return {path:a.path,namespace:'fixture'}
 + })
 + b.onLoad({filter:/.*/,namespace:'fixture'},a=>({resolveDir:process.cwd(),loader:'tsx',contents:`
@@ -7943,10 +8645,10 @@ index 0000000..dc2f08b
 +}finally{await browser.close()}
 diff --git a/tests/plus/download-ui.mjs b/tests/plus/download-ui.mjs
 new file mode 100644
-index 0000000..9ba2e24
+index 0000000..fec7d29
 --- /dev/null
 +++ b/tests/plus/download-ui.mjs
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,66 @@
 +import {build} from 'esbuild'
 +import {chromium} from 'playwright-core'
 +import assert from 'node:assert/strict'
@@ -7954,10 +8656,20 @@ index 0000000..9ba2e24
 + import {createRoot} from 'react-dom/client'
 + import {Downloads} from './src/plus/DownloadPage'
 + import {enqueue} from './src/plus/downloads'
-+ let n=0
++ let n=0,dir=null
++ window.choose=null
 + window.saved=[]
 + window.__TAURI_INTERNALS__={async invoke(name,args){
-+  if(name==='plus_begin')return String(++n)
++  if(name==='plus_download_dir'){
++   if(!args.change)return dir
++   if(!window.choose)return null
++   return dir=window.choose
++  }
++  if(name==='plus_begin'){
++   if(!dir&&!window.choose)return null
++   dir??=window.choose
++   return String(++n)
++  }
 +  if(name==='plus_action'&&args.action==='finish')saved.push([args.offset,args.ext])
 + }}
 + window.fetch=async u=>{
@@ -7977,10 +8689,21 @@ index 0000000..9ba2e24
 + p.setDefaultTimeout(4500)
 + await p.setContent('<div id="root"></div>')
 + await p.addScriptTag({content:outputFiles[0].text})
-+ await p.evaluate(()=>add(0))
 + const click=name=>p.getByRole('button',{name,exact:true}).first().click()
++ await p.getByRole('button',{name:'选择目录',exact:true}).waitFor()
++ assert.equal(await p.evaluate(()=>add(0)),'已取消选择')
++ assert.equal(await p.locator('article').count(),0)
++ await p.evaluate(()=>{window.choose='D:/示例';return add(0)})
 + await click('暂停')
 + await p.getByText('已暂停',{exact:true}).waitFor()
++ await p.getByText('D:/示例',{exact:true}).waitFor()
++ await p.evaluate(()=>window.choose=null)
++ await click('更改目录')
++ assert.equal(await p.getByText('D:/示例',{exact:true}).count(),1)
++ await p.evaluate(()=>window.choose='D:/其他')
++ await click('更改目录')
++ await p.getByText('D:/其他',{exact:true}).waitFor()
++ await p.evaluate(()=>window.choose=null)
 + await click('继续')
 + await p.evaluate(()=>add(1))
 + await p.waitForFunction(()=>saved.length===2)
@@ -8125,12 +8848,12 @@ index 0000000..e101927
 +}finally{await browser.close()}
 diff --git a/tests/plus/mods.test.ts b/tests/plus/mods.test.ts
 new file mode 100644
-index 0000000..09f5f8c
+index 0000000..15853f5
 --- /dev/null
 +++ b/tests/plus/mods.test.ts
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,45 @@
 +import assert from 'node:assert/strict'
-+import {parse,install,rollback,remove,restore,renderRule,type Registry} from '../../src/plus/mods.ts'
++import {hostVersion,parse,install,rollback,remove,restore,renderRule,type Registry} from '../../src/plus/mods.ts'
 +const spec={id:'demo.long',name:'长片',api:1,version:'1.0.0',kind:'badge',permissions:['media.duration'],value:600}
 +const read=(patch={})=>parse(JSON.stringify({...spec,...patch}))
 +for(const patch of [{api:2},{id:'../abc'},{value:-1},{script:'alert(0)'},{permissions:['fs']},{version:'bad'},{id:'plus.queue'},{name:'<script>'},{kind:'source'}])assert.throws(()=>read(patch))
@@ -8158,7 +8881,9 @@ index 0000000..09f5f8c
 +const both=install(r,addon)
 +assert.throws(()=>remove(both,m.id),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.one',conflicts:['demo.list']})),/冲突/)
-+assert.throws(()=>install(r,read({...widget,minHost:'0.6.2'})),/宿主/)
++const [major,minor,patch]=hostVersion.split('.').map(Number)
++assert.doesNotThrow(()=>install(r,read({...widget,minHost:hostVersion})))
++assert.throws(()=>install(r,read({...widget,minHost:[major,minor,patch+1].join('.')})),/宿主/)
 +assert.throws(()=>install(r,read({...widget,requires:{'demo.long':'2.0.0'}})),/依赖/)
 +assert.throws(()=>install(both,read({...widget,id:'demo.long',version:'2.0.0',requires:{'demo.list':'1.0.0'}})),/循环|类型/)
 +assert.equal(restore(JSON.stringify({[addon.id]:both[addon.id]})).registry[addon.id].enabled,false)
@@ -8372,17 +9097,17 @@ index 0000000..56a3899
 +}finally{await browser.close()}
 diff --git a/tests/plus/plus.test.ts b/tests/plus/plus.test.ts
 new file mode 100644
-index 0000000..02926db
+index 0000000..b2665db
 --- /dev/null
 +++ b/tests/plus/plus.test.ts
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,63 @@
 +import assert from 'node:assert/strict'
 +import {readFileSync} from 'node:fs'
 +import {Pool,scope,advance,present,validate,scaleFor} from '../../src/plus/core.ts'
 +const cfg=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'))
 +import {hostVersion} from '../../src/plus/mods.ts'
 +assert.equal(cfg.version,hostVersion)
-+assert.equal(hostVersion,'0.6.1')
++assert.equal(hostVersion,'0.6.2')
 +assert.ok(readFileSync('src/plus/Manager.tsx','utf8').includes("from '../../package.json'"))
 +assert.equal(cfg.identifier,'com.hghub.player')
 +assert.equal(scope('a',{},false),'hidden')
@@ -8420,6 +9145,10 @@ index 0000000..02926db
 +assert.equal(recovered.get('same-cover'),'restored')
 +assert.equal(tries,3)
 +
++let attempts=0
++const full=new Pool(async()=>{attempts++;throw {code:'RATE_LIMITED'}},()=>{},()=>{})
++await full.sync(all.slice(0,200))
++assert.equal(attempts,1,'pool pressure must not fan out to 200 more requests')
 +let emptyTries=0
 +const empty=new Pool(async()=>({sessionId:'empty-'+ ++emptyTries,urls:emptyTries===1?[]:['recovered-empty']}),()=>{},()=>{})
 +await empty.sync(['same-cover'])
@@ -8437,10 +9166,10 @@ index 0000000..02926db
 +assert.ok(perms.includes('core:window:allow-destroy'),'Tauri close listener calls destroy after confirmation')
 diff --git a/tests/plus/poster-cache.mjs b/tests/plus/poster-cache.mjs
 new file mode 100644
-index 0000000..690b398
+index 0000000..e045465
 --- /dev/null
 +++ b/tests/plus/poster-cache.mjs
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,123 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -8463,7 +9192,7 @@ index 0000000..690b398
 +    const source={meta:{id:'demo',name:'Demo',version:'1.0.0'},revision:crypto.randomUUID(),methods:['media.getDetail']}
 +    window.metrics={live:0,peak:0,detail:[],prepared:0}
 +    const host=window.host={plugins:[source],sources:[source],prefs:{},library:Array.from({length:80},(_,i)=>({
-+     pluginId:'demo',mediaId:String(i),favorite:true,updatedAt:100-i,item:{title:'Example '+i,id:String(i),cover:'old'+i}}))}
++     pluginId:'demo',mediaId:String(i),favorite:true,updatedAt:100-i,item:{title:'Example '+i,id:String(i),cover:i===2?undefined:'old'+i}}))}
 +    export const useHost=()=>host,usePlus=()=>({options:{},zone:'normal',registry:{}}),useStore=()=>({}),isMobile=false,
 +     libraryKey=(a,b)=>a+b,usePluginRequests=()=>({}),pendingUpdates=()=>[],Notice=()=>null,
 +     releaseMedia=()=>metrics.live--,pluginCommand=async (action,p)=>{
@@ -8502,6 +9231,10 @@ index 0000000..690b398
 + await p.waitForTimeout(250)
 + console.log('initial',await p.evaluate(()=>[metrics.peak,metrics.prepared,document.querySelector('.hpp-poster img')?.naturalWidth]),errors)
 + await ready(0)
++ await p.locator('.hpp-poster').nth(2).scrollIntoViewIfNeeded()
++ await ready(2)
++ await p.locator('.hpp-poster').first().scrollIntoViewIfNeeded()
++ assert.ok(await p.evaluate(()=>metrics.detail.includes('2')))
 + assert.ok(await p.evaluate(()=>metrics.detail.includes('0')))
 + assert.ok(await p.evaluate(()=>metrics.peak<=4&&metrics.prepared<25))
 + const retry=p.locator('.hpp-poster').nth(1).getByRole('button',{name:'重试封面'})
@@ -8562,10 +9295,10 @@ index 0000000..690b398
 +}finally{await browser.close()}
 diff --git a/tests/plus/preview.mjs b/tests/plus/preview.mjs
 new file mode 100644
-index 0000000..0b9c48a
+index 0000000..4c0c196
 --- /dev/null
 +++ b/tests/plus/preview.mjs
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,127 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -8580,13 +9313,15 @@ index 0000000..0b9c48a
 + import {Manager} from './src/plus/Manager'
 + const root=createRoot(document.querySelector('main'))
 + window.seeks=[]
++ import {sessionFetch} from './src/plus/previewFrames'
++ window.sessionFetch=sessionFetch
 + window.show=(id=0,ready=true,fs=false)=>root.render(<><Manager/><PlayerControls
 +   onSeek={n=>window.seeks.push(n)} paused={false} time={5} duration={36} rate={1} volume={1} fullscreen={fs}
 +   seekKey={String(id)} previewReady={ready}
 +   previewMedia={{url:location.origin+'/hpp/abc/'+id+'?v=0', format:id===1||id===4?'hls':'progressive'}} /></>)
 + window.show()
 +`},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env.PROD':'true'},outdir:'unused',write:false,bundle:true})
-+let requests=[],unmarked=[]
++let requests=[],unmarked=[],ranges=[]
 +const server=createServer((req,res)=>{
 + const url=req.url.split('?')[0]
 + if(url==='/style.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(outputFiles.find(f=>f.path.endsWith('.css')).contents)
@@ -8595,8 +9330,10 @@ index 0000000..0b9c48a
 + if(url==='/favicon.ico')return res.end()
 + if(!new URL(req.url,'http://localhost').searchParams.has('preview','1'))unmarked.push(url)
 + requests.push(url)
++ ranges.push(req.headers.range)
 + const i=Number(url.split('/').pop())
 + if(!dir||i===2||!url.startsWith('/hpp/abc/')){res.writeHead(404);return res.end()}
++ if(i===6){setTimeout(()=>{res.writeHead(404);res.end()},900);return}
 + if(i===5){setTimeout(()=>res.end(),800);return}
 + if(i===3){res.writeHead(200,{'Content-Length':99999999});return res.end()}
 + const data=i===1||i===4?Buffer.from(readFileSync(join(dir,'index.m3u8'),'utf8').replace(/seg(\d+)\.ts/g,(_,n)=>'/hpp/'+(i===4?'other':'abc')+'/'+(10+Number(n))+'?v=0')):
@@ -8614,6 +9351,22 @@ index 0000000..0b9c48a
 + p.on('pageerror',e=>{console.error(e);errors.push(e.message)})
 + p.setDefaultTimeout(4000)
 + await p.goto('http://127.0.0.1:'+server.address().port)
++ const concurrency=await p.evaluate(async()=>{
++  const original=window.fetch,root=new URL('/hpp/abc/0?v=0',location.href)
++  let peak=0,active=0,calls=0
++  try{
++   window.fetch=async()=>{calls++;peak=Math.max(peak,++active)
++    return new Response(new ReadableStream({start(c){setTimeout(()=>{active--;c.close()},45)}}))}
++   const controller=new AbortController(),read=window.sessionFetch(root,controller.signal)
++   await Promise.all([read(root),read(root)])
++   const pending=[read(root),read(root)]
++   await new Promise(r=>setTimeout(r,10))
++   controller.abort()
++   await Promise.allSettled(pending)
++   return [peak,calls]
++  }finally{window.fetch=original}
++ })
++ assert.deepEqual(concurrency,[1,3],'HLS preview must share one native slot and drop cancelled queued reads')
 + const toggle=p.locator('article').filter({hasText:'进度条预览'}).locator('button')
 + const bar=p.locator('.desktop-seek input'),box=p.locator('.hg-scrub'),pic=box.locator('canvas')
 + await bar.waitFor()
@@ -8622,7 +9375,7 @@ index 0000000..0b9c48a
 + const move=async n=>{const r=await bar.boundingBox();await p.mouse.move(r.x+r.width*n/36,r.y+8)}
 + const show=async (...args)=>{await p.evaluate(args=>window.show(...args),args);await p.waitForTimeout(60)}
 + await show(0,false);await move(17.1);await box.waitFor();await p.waitForTimeout(340)
-+ assert.match(await box.innerText(),/00:17/);assert.equal(requests.length,0)
++ assert.match(await box.innerText(),/00:17/);assert.match(await box.innerText(),/缓冲/);assert.equal(requests.length,0)
 + await show(2);await move(11);await p.mouse.move(0,0);await p.waitForTimeout(350)
 + assert.equal(requests.length,0)
 + await move(9);await p.waitForTimeout(650)
@@ -8632,11 +9385,15 @@ index 0000000..0b9c48a
 + await show(2,false);await show(2,true);await move(20);await p.waitForTimeout(550)
 + assert.equal(requests.length,cooled,'buffer changes must preserve failure cooldown')
 + console.log('PASS preview failure cooldown survives buffer changes')
++ await show(6);await move(14);await p.waitForTimeout(320)
++ await show(6,false);await show(6,true);await p.waitForTimeout(380)
++ assert.equal(requests.filter(v=>v==='/hpp/abc/6').length,1,'a buffering transition must not restart an active request')
 + if(dir){
 +  const pixels=()=>pic.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.reduce((a,v)=>a+v,0))
 +  for(const id of [0,1]){
 +   await show(id,true,id===1);assert.ok(!await box.isVisible())
 +   await move(17.1);await pic.waitFor();const first=await pixels();assert.ok(first>240*135*255)
++   if(id===0)assert.ok(!ranges.includes('bytes=0-0'),'combine file size and header read')
 +   const count=requests.length
 +   await move(17.4);await p.waitForTimeout(340);assert.equal(requests.length,count)
 +   await move(3.1);await pic.waitFor();assert.notEqual(await pixels(),first)
@@ -8671,10 +9428,10 @@ index 0000000..0b9c48a
 +}finally{await browser.close();server.closeAllConnections();server.close()}
 diff --git a/tests/plus/queue-player.mjs b/tests/plus/queue-player.mjs
 new file mode 100644
-index 0000000..c30df93
+index 0000000..1131c18
 --- /dev/null
 +++ b/tests/plus/queue-player.mjs
-@@ -0,0 +1,465 @@
+@@ -0,0 +1,507 @@
 +import {chromium} from 'playwright-core'
 +import {build} from 'esbuild'
 +import assert from 'node:assert/strict'
@@ -8692,7 +9449,7 @@ index 0000000..c30df93
 +  if(a.importer.endsWith('PluginMediaDetail.tsx')&&a.path.startsWith('.')&&!['../store','../plus/state','./PluginPlayer','../back'].includes(a.path))return {path:'detail',namespace:'fixture'}
 +  if(a.path.endsWith('worker.js?url')||a.path.endsWith('/Transfer')||a.path.endsWith('/environment')||a.path.endsWith('/DesktopChrome'))return {path:'shim',namespace:'fixture'}
 +  if(a.path.startsWith(".")&&/\/(HostContext|client)$/.test(a.path))return {path:'host',namespace:'fixture'}
-+  if(!/(App|store)\.tsx$/.test(a.importer)||a.path==='react/jsx-runtime'||a.path==='react'||['./back','./plugins/PluginMediaDetail','./store','./plus/Dock','./plus/VideoTabs','./plus/Panel','./plus/state'].includes(a.path))return
++  if(!/(App|store)\.tsx$/.test(a.importer)||a.path==='react/jsx-runtime'||a.path==='react'||['./back','./plugins/PluginMediaDetail','./store','./plus/Dock','./plus/VideoTabs','./plus/tabPersistence','./plus/Panel','./plus/state'].includes(a.path))return
 +  return {path:a.path,namespace:'fixture'}
 + })
 + b.onLoad({filter:/.*/,namespace:'fixture'},a=>({resolveDir:process.cwd(),loader:'tsx',contents:a.path==='detail'?`
@@ -8866,6 +9623,25 @@ index 0000000..c30df93
 +  for(const name of ['one','three','two'])await tab(name).click(mid)
 +  await p.waitForFunction(()=>!app.videoTabs.length&&requests.length===releases.length)
 +  assert.deepEqual(await p.evaluate(()=>[window.peak,new Set(releases).size===requests.length,document.querySelectorAll('video').length]),[1,true,0])
++ })
++ await test('hover stays open through idle then controls hide on leave',async(p,rows)=>{
++  await rows.first().click()
++  await playing(p)
++  await p.evaluate(()=>{
++   const v=document.querySelector('video')
++   Object.defineProperty(v,'duration',{value:1.55})
++   v.dispatchEvent(new Event('durationchange'))
++   const delay=window.setTimeout
++   window.setTimeout=(fn,ms,...args)=>delay(fn,ms===2800?270:ms,...args)
++   const bar=document.querySelector('.desktop-seek')
++   bar.style.cssText='position:fixed;left:260px;top:250px;width:500px;height:34px'
++  })
++  await p.mouse.move(470,264)
++  await p.waitForTimeout(365)
++  assert.equal(await p.locator('.desktop-seek .hg-scrub').first().evaluate(n=>!n.hidden&&!n.closest('.player-root').classList.contains('is-idle')),true)
++  await p.mouse.move(460,160)
++  await p.waitForTimeout(350)
++  assert.equal(await p.locator('.desktop-seek .hg-scrub').first().evaluate(n=>n.hidden&&n.closest('.player-root').classList.contains('is-idle')),true)
 + })
 + await test('mouse seek gives shortcuts back',async(p,rows)=>{
 +  await rows.first().click()
@@ -9137,6 +9913,29 @@ index 0000000..c30df93
 +  await p.waitForTimeout(100)
 +  assert.equal(await bar.evaluate(el=>el.scrollLeft),left)
 +  assert.equal(await p.evaluate(()=>requests.length),1)
++ })
++ await test('32 background tabs, overflow, reuse, close and restart',async(p,rows)=>{
++  await p.evaluate(()=>{for(let i=0;i<33;i++)app.openVideoTab('demo','cap'+i,'Demo '+i)})
++  await p.waitForTimeout(90)
++  assert.equal(await p.evaluate(()=>app.videoTabs.length),32)
++  assert.equal(await p.evaluate(()=>app.openVideoTab('demo','cap31','Demo').index),31)
++  await rows.first().click({button:'middle'})
++  assert.equal(await p.evaluate(()=>app.videoTabs.at(-1).mediaId),'cap31')
++  assert.equal(await p.locator('video').count(),0)
++  await p.evaluate(()=>app.closeVideoTab(app.videoTabs[0].key))
++  await p.waitForFunction(()=>app.videoTabs.length===31)
++  await rows.first().click({button:'middle'})
++  await p.waitForFunction(()=>app.videoTabs.at(-1)?.mediaId==='one')
++  await p.evaluate(()=>{
++   const key=Object.keys(localStorage).find(k=>k.startsWith('plus.openTabs.1.'))
++   const saved=JSON.parse(localStorage[key])
++   if(saved.length!==32||saved.some(x=>x.url||x.key||x.mediaId==='cap0'))throw Error('saved fields')
++   localStorage[key]=JSON.stringify([...saved,saved[0],{pluginId:'demo',mediaId:'extra',title:'extra'}])
++  })
++  await p.reload()
++  await p.addScriptTag({content:outputFiles.find(x=>x.path.endsWith('.js')).text})
++  await p.waitForFunction(()=>window.app?.videoTabs.length===32)
++  assert.deepEqual(await p.evaluate(()=>[app.tab,app.stack.length,app.videoTabs.at(-1).mediaId,document.querySelectorAll('video').length]),['home',0,'one',0])
 + })
 + assert.deepEqual(failed,[])
 +}finally{await browser.close()}
